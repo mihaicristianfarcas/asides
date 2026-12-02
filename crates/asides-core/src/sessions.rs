@@ -13,7 +13,8 @@
 //! how `w` tells idle time.
 //!
 //! A session is named as its agent titles it from what was said in it (or as the user renamed it):
-//! Claude Code in its transcript, Codex in its thread index, OpenCode in its database.
+//! Claude Code in its transcript, Codex in its thread index, OpenCode and Antigravity CLI in their
+//! databases.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Read, Seek, SeekFrom};
@@ -542,8 +543,11 @@ pub fn discover() -> Vec<AgentSession> {
         s.dir = dirs.get(&s.pid).cloned().unwrap_or_default();
     }
     sessions.retain(|s| !s.dir.as_os_str().is_empty());
-    // Codex's and OpenCode's sessions are told by when they began.
-    let started = match sessions.iter().any(|s| matches!(s.agent, AgentKind::Codex | AgentKind::OpenCode)) {
+    // Codex's, OpenCode's and Antigravity CLI's sessions are told by when they began.
+    let started = match sessions
+        .iter()
+        .any(|s| matches!(s.agent, AgentKind::Codex | AgentKind::OpenCode | AgentKind::Antigravity))
+    {
         true => parse_started(&run("/bin/ps", &["-o", "pid=,etime=", "-p", &list]), SystemTime::now()),
         false => HashMap::new(),
     };
@@ -603,9 +607,14 @@ pub fn in_front(sessions: &mut [AgentSession], front: i32) {
 
 /// The folders agents write a file in as each of their sessions starts (with whether to look in
 /// the folders inside): Claude Code's `~/.claude/sessions/<pid>.json`, Codex's
-/// `~/.codex/sessions/<date>/rollout-….jsonl`. A file new there is a session to look for.
-pub fn start_folders(home: &Path) -> [(PathBuf, bool); 2] {
-    [(home.join(".claude/sessions"), false), (home.join(".codex/sessions"), true)]
+/// `~/.codex/sessions/<date>/rollout-….jsonl`, Antigravity CLI's
+/// `~/.gemini/antigravity-cli/log/cli-….log`. A file new there is a session to look for.
+pub fn start_folders(home: &Path) -> [(PathBuf, bool); 3] {
+    [
+        (home.join(".claude/sessions"), false),
+        (home.join(".codex/sessions"), true),
+        (home.join(".gemini/antigravity-cli/log"), false),
+    ]
 }
 
 /// The session files seen in the start folders: one seen for the first time is a session started.
@@ -618,14 +627,15 @@ pub struct Starts {
 impl Starts {
     /// `path` changed: whether it's a session file not seen before.
     pub fn started(&mut self, path: &Path) -> bool {
-        let session_file = matches!(path.extension().and_then(|e| e.to_str()), Some("json" | "jsonl"));
+        let session_file = matches!(path.extension().and_then(|e| e.to_str()), Some("json" | "jsonl" | "log"));
         session_file && self.seen.insert(path.to_path_buf())
     }
 }
 
 /// Folders a new session can start in, most likely first, at most `limit`: those of the sessions
-/// running, the user's recent ones, then the projects Claude Code (`~/.claude.json`) and Codex
-/// (`~/.codex/config.toml`) know, most recently changed first. Each is its repository's root, once.
+/// running, the user's recent ones, then the projects Claude Code (`~/.claude.json`), Codex
+/// (`~/.codex/config.toml`) and Antigravity CLI (`~/.gemini/antigravity-cli/settings.json`) know,
+/// most recently changed first. Each is its repository's root, once.
 pub fn known_folders(home: &Path, sessions: &[AgentSession], recent: &[PathBuf], limit: usize) -> Vec<PathBuf> {
     let root = |dir: &Path| dir.ancestors().find(|d| d.join(".git").exists()).unwrap_or(dir).to_path_buf();
     let mut known: Vec<PathBuf> = Vec::new();
@@ -637,6 +647,12 @@ pub fn known_folders(home: &Path, sessions: &[AgentSession], recent: &[PathBuf],
     }
     if let Ok(text) = std::fs::read_to_string(home.join(".codex/config.toml")) {
         known.extend(codex_projects(&text));
+    }
+    if let Ok(text) = std::fs::read_to_string(home.join(".gemini/antigravity-cli/settings.json"))
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+        && let Some(workspaces) = value.get("trustedWorkspaces").and_then(|w| w.as_array())
+    {
+        known.extend(workspaces.iter().filter_map(|w| w.as_str()).map(PathBuf::from));
     }
     let changed = |d: &Path| std::fs::metadata(d).and_then(|m| m.modified()).ok();
     known.sort_by_key(|d| std::cmp::Reverse(changed(d)));
@@ -683,6 +699,7 @@ fn name(
         AgentKind::Claude => claude_name(home, session.pid),
         AgentKind::Codex if alone() => codex_name(home, &session.dir, started, args),
         AgentKind::OpenCode if alone() => opencode_name(home, &session.dir, started?),
+        AgentKind::Antigravity => antigravity_name(home, &session.dir, started, args, alone()),
         _ => None,
     }
 }
@@ -844,6 +861,108 @@ fn opencode_name(home: &Path, dir: &Path, started: SystemTime) -> Option<String>
     let title = rows.first()?.get("title")?.as_str()?.trim();
     // Until it's titled, a session is named for when it began.
     (!title.is_empty() && !title.starts_with("New session - ")).then(|| title.to_string())
+}
+
+/// The title Antigravity CLI gave the conversation a session runs
+/// (`~/.gemini/antigravity-cli/conversation_summaries.db`): the one resumed (`-r`, `--resume`,
+/// `--conversation`), or else (when it's the only `agy` in its folder) the newest top-level
+/// conversation updated there since the process started.
+fn antigravity_name(
+    home: &Path,
+    dir: &Path,
+    started: Option<SystemTime>,
+    args: &[String],
+    alone: bool,
+) -> Option<String> {
+    let db = home.join(".gemini/antigravity-cli/conversation_summaries.db");
+    if !db.is_file() {
+        return None;
+    }
+    if let Some(id) = antigravity_resumed(args) {
+        let escaped = id.replace('\'', "''");
+        let sql = format!("SELECT title FROM conversation_summaries WHERE conversation_id = '{escaped}' LIMIT 1");
+        let rows = crate::wispr::sqlite(&db, &sql).ok()?;
+        return rows.first()?.get("title")?.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    }
+    if !alone {
+        return None;
+    }
+    let since: chrono::DateTime<chrono::Utc> = started?.checked_sub(Duration::from_secs(2))?.into();
+    let since = since.format("%Y-%m-%d %H:%M:%S");
+    let sql = format!(
+        "SELECT title, workspace_uris FROM conversation_summaries WHERE parent_conversation_id = '' \
+         AND title != '' AND last_modified_time >= '{since}' ORDER BY last_modified_time DESC LIMIT 20"
+    );
+    let rows = crate::wispr::sqlite(&db, &sql).ok()?;
+    rows.iter().find_map(|row| {
+        let title = row.get("title")?.as_str()?.trim();
+        if title.is_empty() {
+            return None;
+        }
+        let uris: Vec<String> = serde_json::from_str(row.get("workspace_uris")?.as_str()?).ok()?;
+        uris.iter().any(|u| workspace_uri_matches(u, dir)).then(|| title.to_string())
+    })
+}
+
+/// The conversation ID passed to `agy` with `-r`, `--resume` or `--conversation`.
+fn antigravity_resumed(args: &[String]) -> Option<&str> {
+    let mut iter = args.iter().skip(1);
+    while let Some(arg) = iter.next() {
+        for flag in ["-r", "--resume", "--conversation"] {
+            if arg == flag {
+                return iter.next().map(String::as_str).filter(|id| !id.is_empty());
+            }
+            if let Some(rest) = arg.strip_prefix(flag).and_then(|r| r.strip_prefix('='))
+                && !rest.is_empty()
+            {
+                return Some(rest);
+            }
+        }
+    }
+    None
+}
+
+/// Whether a `file://` URI in Antigravity CLI's `workspace_uris` names `dir`.
+fn workspace_uri_matches(uri: &str, dir: &Path) -> bool {
+    let Some(raw) = uri.strip_prefix("file://") else { return false };
+    let decoded = percent_decode(raw);
+    let normalize = |path: &str| {
+        let path = path.replace('\\', "/");
+        let path = path.trim_end_matches('/');
+        // Windows file URIs start with `/C:/…` (or `/c:/…`).
+        match path.as_bytes() {
+            [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => path[1..].to_string(),
+            _ => path.to_string(),
+        }
+    };
+    let lhs = normalize(&decoded);
+    let rhs = normalize(&dir.to_string_lossy());
+    if lhs.as_bytes().get(1) == Some(&b':') || rhs.as_bytes().get(1) == Some(&b':') {
+        lhs.eq_ignore_ascii_case(&rhs)
+    } else {
+        lhs == rhs
+    }
+}
+
+/// Percent-decodes a `file://` URI path (`%20` → space, `%3A` → `:`).
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Some(hex) =
+                std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|s| u8::from_str_radix(s, 16).ok())
+        {
+            out.push(hex);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]
@@ -1140,9 +1259,57 @@ mod tests {
         assert!(!starts.started(claude));
         assert!(starts.started(Path::new("/h/.claude/sessions/70001.json")));
         assert!(starts.started(Path::new("/h/.codex/sessions/2026/10/19/rollout-2026-10-19T15-11-20-01a1.jsonl")));
+        assert!(starts.started(Path::new("/h/.gemini/antigravity-cli/log/cli-20261202_102535.log")));
         // Not a session's file.
         assert!(!starts.started(Path::new("/h/.claude/sessions/62089.792e0c80.key")));
         assert!(!starts.started(Path::new("/h/.codex/sessions/2026/10/19")));
+    }
+
+    #[test]
+    fn names_an_antigravity_session_by_its_title() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let agy_dir = home.join(".gemini/antigravity-cli");
+        std::fs::create_dir_all(&agy_dir).unwrap();
+        let db = agy_dir.join("conversation_summaries.db");
+        let sql = "PRAGMA journal_mode=WAL;
+            CREATE TABLE conversation_summaries (
+                conversation_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL DEFAULT '',
+                last_modified_time DATETIME NOT NULL,
+                workspace_uris TEXT NOT NULL,
+                parent_conversation_id TEXT NOT NULL DEFAULT ''
+            );
+            INSERT INTO conversation_summaries VALUES
+                ('c-old', 'Earlier work', '2020-01-01 00:00:00+00:00', '[\"file:///r/my%20shop\"]', ''),
+                ('c-main', 'Fix checkout', '2099-01-01 00:00:00+00:00', '[\"file:///r/my%20shop\"]', ''),
+                ('c-sub', 'Subagent task', '2099-01-02 00:00:00+00:00', '[\"file:///r/my%20shop\"]', 'c-main'),
+                ('c-win', 'Windows fix', '2099-01-01 00:00:00+00:00', '[\"file:///c%3A/Users/me/shop\"]', '');";
+        #[cfg(target_os = "macos")]
+        {
+            assert!(Command::new("/usr/bin/sqlite3").arg(&db).arg(sql).status().unwrap().success());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            rusqlite::Connection::open(&db).unwrap().execute_batch(sql).unwrap();
+        }
+        let started = SystemTime::now() - Duration::from_secs(60);
+        let dir = Path::new("/r/my shop");
+        assert_eq!(antigravity_name(home, dir, Some(started), &[], true).as_deref(), Some("Fix checkout"));
+        assert_eq!(antigravity_name(home, dir, Some(started), &[], false), None, "not alone, not resumed");
+        assert_eq!(antigravity_name(home, Path::new("/r/other"), Some(started), &[], true), None);
+        // Resumed by ID: matched even when old or not alone.
+        let resumed = ["agy", "-r", "c-old"].map(String::from);
+        assert_eq!(antigravity_name(home, dir, Some(started), &resumed, false).as_deref(), Some("Earlier work"));
+        let resumed_eq = ["agy", "--conversation=c-old"].map(String::from);
+        assert_eq!(antigravity_name(home, dir, Some(started), &resumed_eq, false).as_deref(), Some("Earlier work"));
+        // Windows file URI matching.
+        assert!(workspace_uri_matches("file:///c%3A/Users/me/shop", Path::new(r"C:\Users\me\shop")));
+        assert!(workspace_uri_matches("file:///C:/Users/me/my%20shop/", Path::new(r"C:\Users\me\my shop")));
+        assert_eq!(
+            antigravity_name(home, Path::new(r"C:\Users\me\shop"), Some(started), &[], true).as_deref(),
+            Some("Windows fix")
+        );
     }
 
     #[test]
@@ -1157,7 +1324,7 @@ mod tests {
             std::fs::create_dir_all(d.join(".git")).unwrap();
             d
         };
-        let (shop, blog, api, cli) = (dir("shop"), dir("blog"), dir("api"), dir("cli"));
+        let (shop, blog, api, cli, agy) = (dir("shop"), dir("blog"), dir("api"), dir("cli"), dir("agy"));
         std::fs::create_dir_all(shop.join("web")).unwrap();
         let projects = serde_json::json!({"projects": {api.display().to_string(): {}, shop.display().to_string(): {}, "/gone": {}}});
         std::fs::write(home.join(".claude.json"), projects.to_string()).unwrap();
@@ -1165,6 +1332,12 @@ mod tests {
         std::fs::write(
             home.join(".codex/config.toml"),
             format!("[projects.{}]\ntrust_level = \"trusted\"\n", toml::Value::from(cli.display().to_string())),
+        )
+        .unwrap();
+        std::fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
+        std::fs::write(
+            home.join(".gemini/antigravity-cli/settings.json"),
+            serde_json::json!({"trustedWorkspaces": [agy.display().to_string(), "/gone"]}).to_string(),
         )
         .unwrap();
         let running = AgentSession {
@@ -1180,8 +1353,8 @@ mod tests {
         };
         let folders = known_folders(&home, &[running], std::slice::from_ref(&blog), 10);
         assert_eq!(folders[..2], [shop.clone(), blog.clone()], "the running session's repo, then the recent ones");
-        assert!(folders.contains(&api) && folders.contains(&cli), "{folders:?}");
-        assert_eq!(folders.len(), 4);
+        assert!(folders.contains(&api) && folders.contains(&cli) && folders.contains(&agy), "{folders:?}");
+        assert_eq!(folders.len(), 5);
         assert_eq!(known_folders(&home, &[], &[blog], 1).len(), 1);
     }
 

@@ -9,7 +9,7 @@ before changing the app; [CONTRIBUTING.md](CONTRIBUTING.md) has the workflow, an
 asides is a macOS menu-bar app plus a CLI, and runs on Windows and Linux too (ARCHITECTURE.md's "On
 Windows" and "On Linux"). `⌃⌥Space` freezes every screen under a pill; the user
 pins elements, measures, draws and talks; `⌃⌥Space` again types it all, transcribed locally and
-verbatim by whisper.cpp, into a coding agent's session (22 agents: `agents.rs`) in Terminal, iTerm,
+verbatim by whisper.cpp, into a coding agent's session (23 agents: `agents.rs`) in Terminal, iTerm,
 Ghostty, WezTerm or Diri, or tmux, Zellij or screen in any app, as the user's
 own message with screenshots. `⌃⌥P` goes live and freezes again (one aside, many freezes). Every
 aside is kept in `~/.asides/history`. It works on anything on screen: web-only and CleanShot-only

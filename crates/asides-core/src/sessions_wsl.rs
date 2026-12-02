@@ -335,7 +335,13 @@ mod tests {
     #[test]
     fn lists_agents_programs_in_the_script() {
         let script = script();
-        assert!(script.contains("claude|") && script.contains("|cursor-agent|") && script.contains("|python*|"));
+        assert!(
+            script.contains("claude|")
+                && script.contains("|agy|")
+                && script.contains("|antigravity|")
+                && script.contains("|cursor-agent|")
+                && script.contains("|python*|")
+        );
         assert!(!script.contains("{{"), "{script}");
     }
 
