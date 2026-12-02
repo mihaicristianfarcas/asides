@@ -453,10 +453,14 @@ fi
 
 CLAUDE_BIN=$(command -v claude || true)
 CODEX_BIN=$(command -v codex || true)
+AGY_BIN=$(command -v agy || true)
 if [ -n "$E2E_AGENTS" ]; then
-    echo "Real agents: what Claude Code and Codex recorded (E2E_AGENTS)"
+    echo "Real agents: what Claude Code, Codex and Antigravity CLI recorded (E2E_AGENTS)"
     LOCAL_REPO=$(cd "$REPO" && pwd -P)
-    mkdir -p "$WORK/claude" "$WORK/codex"
+    mkdir -p "$WORK/claude" "$WORK/codex" "$WORK/agy/.gemini/antigravity-cli"
+    /usr/bin/python3 -I -c 'import json, sys
+json.dump({"modelProvider": "gemini", "colorScheme": "terminal", "trustedWorkspaces": list(dict.fromkeys(sys.argv[2:]))},
+          open(sys.argv[1] + "/.gemini/antigravity-cli/settings.json", "w"))' "$WORK/agy" "$REPO" "$LOCAL_REPO"
     # Set up, its key approved and the repo trusted: no question waits at its start.
     /usr/bin/python3 -I -c 'import json, sys
 config, repo, key = sys.argv[1:]
@@ -509,7 +513,7 @@ real_agent() { # host, agent, ready text, then its command
     local host=$1 agent=$2 ready=$3; shift 3
     # Without the markers of the agent running this test (one reaches its socket).
     local unset=() name
-    for name in $(compgen -e | grep -E '^(CLAUDE|AI_AGENT$|AGENT$|OPENCODE|CODEX)'); do unset+=(-u "$name"); done
+    for name in $(compgen -e | grep -E '^(CLAUDE|AI_AGENT$|AGENT$|OPENCODE|CODEX|ANTIGRAVITY|AGY_)'); do unset+=(-u "$name"); done
     local run=(/usr/bin/env ${unset[@]+"${unset[@]}"} "${AGENT_ENV[@]}" /usr/bin/sandbox-exec -p "$NO_NETWORK" "$@")
     [ "$host" = screen ] && run=(/usr/bin/screen -S asides-e2e-$$ "${run[@]}")
     "$TMUX_BIN" -S "$WORK/tmux" new-session -d -s e2e -x 120 -y 30 -c "$REPO" "${run[@]}"
@@ -541,6 +545,44 @@ if [ -n "$E2E_AGENTS" ] && [ -n "$CODEX_BIN" ] && [ -n "$TMUX_BIN" ]; then
         grep -q "$ASIDES_HOME/history/[^ ]*/images/1.png" <<<"$(codex_said | grep "padding on the summary card")"
     "$TMUX_BIN" -S "$WORK/tmux" kill-server 2>/dev/null || true
     pkill -9 -f "$WORK/codex/packages" 2>/dev/null || true
+fi
+if [ -n "$E2E_AGENTS" ] && [ -n "$AGY_BIN" ] && [ -n "$TMUX_BIN" ]; then
+    agy_said() { /usr/bin/python3 -I -c 'import json, os, sys
+path = sys.argv[1] + "/.gemini/antigravity-cli/history.jsonl"
+if os.path.exists(path):
+    for line in open(path):
+        d = json.loads(line).get("display", "")
+        if d: print(d.replace("\n", " "))' "$WORK/agy"; }
+    for host in tmux screen; do
+        [ "$host" = screen ] && [ ! -x /usr/bin/screen ] && continue
+        rm -f "$WORK/agy/.gemini/antigravity-cli/history.jsonl"
+        unset_agy=()
+        for name in $(compgen -e | grep -E '^(CLAUDE|AI_AGENT$|AGENT$|OPENCODE|CODEX|ANTIGRAVITY|AGY_)'); do unset_agy+=(-u "$name"); done
+        agy_run=(/usr/bin/env ${unset_agy[@]+"${unset_agy[@]}"} HOME="$WORK/agy" GEMINI_API_KEY=e2e-test-key
+            GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:9 /usr/bin/sandbox-exec -p "$NO_NETWORK" "$AGY_BIN")
+        [ "$host" = screen ] && agy_run=(/usr/bin/screen -S asides-e2e-$$ "${agy_run[@]}")
+        "$TMUX_BIN" -S "$WORK/tmux" new-session -d -s e2e -x 120 -y 35 -c "$REPO" "${agy_run[@]}"
+        # First launch in a scratch HOME walks through the two-step onboarding screen.
+        for _ in $(seq 1 60); do
+            pane=$(shown)
+            grep -q '? for shortcuts' <<<"$pane" && break
+            if grep -qE 'Choose your color scheme|Do you trust' <<<"$pane"; then
+                "$TMUX_BIN" -S "$WORK/tmux" send-keys -t e2e Enter
+            elif grep -q 'Terms of Service' <<<"$pane"; then
+                "$TMUX_BIN" -S "$WORK/tmux" send-keys -t e2e Down Right Enter
+            fi
+            sleep 0.5
+        done
+        says '\? for shortcuts' shown || { shown; fail "agy didn't start in $host"; }
+        session=""
+        for _ in $(seq 1 40); do session=$(session_of antigravity "$host"); [ -n "$session" ] && break; sleep 0.5; done
+        check "Antigravity CLI in $host: asides finds it" test -n "$session"
+        "$CLI" send "$(aside_id padding)" --to "$session" > "$WORK/sent.txt" 2>&1 || cat "$WORK/sent.txt"
+        check "Antigravity CLI in $host: the text, in its history" says "padding on the summary card" agy_said
+        check "Antigravity CLI in $host: the screenshot attached to it, as a picture" says "1 image\(s\)" shown
+        /usr/bin/screen -S asides-e2e-$$ -X quit 2>/dev/null || true
+        "$TMUX_BIN" -S "$WORK/tmux" kill-server 2>/dev/null || true
+    done
 fi
 # New sessions, started by the app in WezTerm and kitty (E2E_APPS): Claude Code, from the app's
 # environment, which the test gave it (its own settings, the API at a closed port, no other traffic).

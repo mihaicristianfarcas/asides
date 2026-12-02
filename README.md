@@ -13,7 +13,7 @@ click     pin what's under the pointer; drag to pin an area; talk
 ```
 
 - **Into the session you're already in:** Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI,
-  OpenCode and [16 more](guide/using.md#agents-and-terminals), in Terminal, iTerm, Ghostty, WezTerm,
+  OpenCode and [17 more](guide/using.md#agents-and-terminals), in Terminal, iTerm, Ghostty, WezTerm,
   [Diri](https://diri.sh), or tmux, Zellij or screen in any terminal (on Windows and Linux, any
   terminal). Nothing to install in the agent.
 - **For anything on screen:** pins name the element (`button "Save"`, and in browsers the page and

@@ -12,6 +12,7 @@ pub enum AgentKind {
     Codex,
     OpenCode,
     Gemini,
+    Antigravity,
     Copilot,
     Qwen,
     Cursor,
@@ -127,7 +128,7 @@ pub fn is_runtime(executable: &str) -> bool {
 /// Options that make a process a one-off run, for agents whose `-p` prints an answer and ends.
 const PRINT: &[&str] = &["-p", "--print", "--prompt"];
 
-const FACTS: [Facts; 22] = [
+const FACTS: [Facts; 23] = [
     Facts {
         kind: AgentKind::Claude,
         program: "claude",
@@ -172,6 +173,43 @@ const FACTS: [Facts; 22] = [
         not_flags: PRINT,
         not_commands: &["mcp", "extensions", "skills", "hooks"],
         // `-i` runs it, then stays interactive.
+        first_message: Some(&["-i"]),
+    },
+    Facts {
+        kind: AgentKind::Antigravity,
+        program: "agy",
+        name: "Antigravity CLI",
+        // The official installer names it `agy`; Homebrew's cask runs its `antigravity` binary.
+        process: &[Process::Executable("agy"), Process::Executable("antigravity")],
+        markers: &["ANTIGRAVITY_AGENT"],
+        // `--type` also leaves out Antigravity IDE's Electron processes if started from a terminal.
+        not_flags: &[
+            "-p",
+            "--print",
+            "--prompt",
+            "--input-format",
+            "--output-format",
+            "--json-schema",
+            "--print-timeout",
+            "--type",
+        ],
+        not_commands: &[
+            "acp",
+            "agent",
+            "agents",
+            "changelog",
+            "conversations",
+            "help",
+            "install",
+            "mcp",
+            "mic-serve",
+            "models",
+            "plugin",
+            "plugins",
+            "remote-control",
+            "update",
+        ],
+        // `-i` runs the first prompt and stays interactive, even if the prompt starts with `-`.
         first_message: Some(&["-i"]),
     },
     Facts {
@@ -557,11 +595,12 @@ pub enum SubmitKey {
 }
 
 impl AgentKind {
-    pub const ALL: [AgentKind; 22] = [
+    pub const ALL: [AgentKind; 23] = [
         AgentKind::Claude,
         AgentKind::Codex,
         AgentKind::OpenCode,
         AgentKind::Gemini,
+        AgentKind::Antigravity,
         AgentKind::Copilot,
         AgentKind::Qwen,
         AgentKind::Cursor,
@@ -678,8 +717,9 @@ impl AgentKind {
 
 /// Which of the variables `names` mark a process as part of an agent's session (or of another app
 /// hosting one): those Claude Code (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, its pid and effort…),
-/// OpenCode (`OPENCODE`, `AGENT`…), Gemini CLI (`GEMINI_CLI`), Qwen Code (`QWEN_CODE`) and Diri
-/// (`DIRIJOR_SESSION_ID`…) set for the commands they run, and asides' own. An agent's process can
+/// Antigravity CLI (`ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`…), OpenCode (`OPENCODE`,
+/// `AGENT`…), Gemini CLI (`GEMINI_CLI`), Qwen Code (`QWEN_CODE`) and Diri (`DIRIJOR_SESSION_ID`…)
+/// set for the commands they run, and asides' own. An agent's process can
 /// start the app, which would hand them to every terminal and agent the app starts: Claude Code
 /// took a session started that way for a child of the first one (and turned off saving its
 /// transcript), and a session started in Terminal looked like Diri's. An agent's settings
@@ -688,6 +728,7 @@ impl AgentKind {
 pub fn session_markers(names: impl IntoIterator<Item = String>) -> Vec<String> {
     let names: Vec<String> = names.into_iter().collect();
     let claude = names.iter().any(|n| n == "CLAUDECODE");
+    let antigravity = names.iter().any(|n| n == "ANTIGRAVITY_AGENT");
     let opencode = names.iter().any(|n| n == "OPENCODE");
     let marker = |name: &str| FACTS.iter().any(|f| f.markers.contains(&name));
     names
@@ -698,6 +739,7 @@ pub fn session_markers(names: impl IntoIterator<Item = String>) -> Vec<String> {
             n if n.starts_with("DIRIJOR_") => true,
             "CLAUDE_PID" | "CLAUDE_EFFORT" | "CLAUDE_PROJECT_DIR" => claude,
             n if n.starts_with("CLAUDE_CODE_") => claude,
+            n if n.starts_with("ANTIGRAVITY_") => antigravity,
             "AGENT" | "OPENCODE_SESSION_ID" | "OPENCODE_TERMINAL" | "OPENCODE_PTY_HANDOFF" => opencode,
             _ => false,
         })
@@ -789,6 +831,7 @@ mod tests {
         assert_eq!(words(AgentKind::Codex, "-v is wrong"), ["codex", "--", "-v is wrong"]);
         assert_eq!(words(AgentKind::OpenCode, "Fix it"), ["opencode", "--prompt", "Fix it"]);
         assert_eq!(words(AgentKind::Gemini, "Fix it"), ["gemini", "-i", "Fix it"]);
+        assert_eq!(words(AgentKind::Antigravity, "-v is wrong"), ["agy", "-i", "-v is wrong"]);
         assert_eq!(words(AgentKind::Kiro, "Fix it"), ["kiro-cli", "chat", "--", "Fix it"]);
         assert_eq!(words(AgentKind::Goose, "-v is wrong"), ["goose", "run", "-s", "--text=-v is wrong"]);
         assert_eq!(words(AgentKind::Pi, "Fix it"), ["pi", "Fix it"]);
@@ -814,6 +857,12 @@ mod tests {
             // npm's loader runs Copilot's own program, as Homebrew's install is.
             (of("node", "node /opt/homebrew/bin/copilot"), AgentKind::Copilot),
             (of(&format!("{npm}/@github/copilot-darwin-arm64/copilot"), ""), AgentKind::Copilot),
+            (of("/Users/me/.local/bin/agy", "agy"), AgentKind::Antigravity),
+            (
+                of("/opt/homebrew/Caskroom/antigravity-cli/1.5.21,6662629461196800/antigravity", ""),
+                AgentKind::Antigravity,
+            ),
+            (of(r"C:\Users\me\AppData\Local\agy\bin\agy.exe", ""), AgentKind::Antigravity),
             // Cursor's `node`, named as it was started (`ps` on a Mac), or by its path (Linux, Windows).
             (
                 of(
@@ -913,6 +962,16 @@ mod tests {
         assert!(!session(AgentKind::Crush, "crush run hi") && session(AgentKind::Crush, "crush -y"));
         assert!(!session(AgentKind::Vibe, "vibe --prompt=hi") && session(AgentKind::Vibe, "vibe fix"));
         assert!(!session(AgentKind::Kilo, "kilo serve") && session(AgentKind::Kilo, "kilo /Users/me/shop"));
+        assert!(
+            session(AgentKind::Antigravity, "agy")
+                && session(AgentKind::Antigravity, "agy -i fix")
+                && session(AgentKind::Antigravity, "agy --resume abc-123")
+                && !session(AgentKind::Antigravity, "agy -p hi")
+                && !session(AgentKind::Antigravity, "agy --output-format=json")
+                && !session(AgentKind::Antigravity, "agy acp")
+                && !session(AgentKind::Antigravity, "agy mcp list")
+                && !session(AgentKind::Antigravity, "antigravity --type=renderer")
+        );
     }
 
     #[test]
@@ -923,6 +982,9 @@ mod tests {
             "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_CODE_CHILD_SESSION",
             "CLAUDE_EFFORT",
+            "ANTIGRAVITY_AGENT",
+            "ANTIGRAVITY_CONVERSATION_ID",
+            "ANTIGRAVITY_LS_ADDRESS",
             "AI_AGENT",
             "ASIDES_LAUNCH",
             "OPENCODE",
@@ -941,6 +1003,9 @@ mod tests {
                 "CLAUDE_CODE_SESSION_ID",
                 "CLAUDE_CODE_CHILD_SESSION",
                 "CLAUDE_EFFORT",
+                "ANTIGRAVITY_AGENT",
+                "ANTIGRAVITY_CONVERSATION_ID",
+                "ANTIGRAVITY_LS_ADDRESS",
                 "AI_AGENT",
                 "ASIDES_LAUNCH",
                 "OPENCODE",
@@ -952,7 +1017,14 @@ mod tests {
             ]
         );
         // Outside an agent, settings with the same prefixes stay.
-        let outside = ["PATH", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_EFFORT", "AGENT", "OPENCODE_SESSION_ID"];
+        let outside = [
+            "PATH",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_EFFORT",
+            "ANTIGRAVITY_APP_DATA_DIR",
+            "AGENT",
+            "OPENCODE_SESSION_ID",
+        ];
         assert!(session_markers(outside.map(String::from)).is_empty());
     }
 }

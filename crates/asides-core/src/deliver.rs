@@ -45,6 +45,13 @@
 //!   Return; a screenshot's path is pasted on its own first, as in Terminal. Codex reads keys there
 //!   without bracketed paste (an Esc would interrupt it): its text is typed in one burst, which it
 //!   takes for a paste, new lines and all.
+//! - **Antigravity CLI (`agy`)**: measured on 2026-12-02 on macOS (1.5.21), Linux and Windows + WSL
+//!   (1.5.22). Takes bracketed paste (multi-line text stays in the prompt, including Windows
+//!   `WriteConsoleInputW`), attaches a screenshot's path immediately when the path is pasted on its
+//!   own (joined with text in one paste, the path stays text), attaches clipboard images on Ctrl+V
+//!   (Diri), and Return sends when idle and queues while busy. Because attaching a pasted path
+//!   removes it from the prompt box, surrounding text parts are joined with blank lines and images
+//!   pasted separately ahead of the text.
 //! - **WSL** (Windows): the console of the agent's `wsl.exe` is typed into the same way, and
 //!   `wsl.exe` hands Linux's terminal the keys' characters, escape sequences too, so it goes as on
 //!   Linux: a bracketed paste (Codex included: it's Linux's), then the key that sends it. A
@@ -210,14 +217,29 @@ fn typed(agent: AgentKind, parts: &[&Part], submit: SubmitKey, send: impl Fn(Str
 fn typed_in(agent: AgentKind, parts: &[&Part], submit: SubmitKey, send: impl Fn(String) -> Vec<Step>) -> Vec<Step> {
     let mut steps = Vec::new();
     let mut burst = String::new();
-    for part in parts {
-        match part {
-            Part::Image(path) if agent == AgentKind::Claude => {
-                steps.extend(send(pasted(path)));
-                steps.push(Step::Wait(ATTACH));
+    if agent == AgentKind::Antigravity {
+        // Antigravity CLI attaches a path pasted on its own right away and removes it from the box,
+        // so images go as separate bracketed pastes and the text parts stay separated by blank lines.
+        let mut texts: Vec<&str> = Vec::new();
+        for part in parts {
+            match part {
+                Part::Image(path) => burst.push_str(&pasted(path)),
+                Part::Text(text) => texts.push(text),
             }
-            Part::Image(path) => burst.push_str(&pasted(path)),
-            Part::Text(text) => burst.push_str(&pasted(text)),
+        }
+        if !texts.is_empty() {
+            burst.push_str(&pasted(&texts.join("\n\n")));
+        }
+    } else {
+        for part in parts {
+            match part {
+                Part::Image(path) if agent == AgentKind::Claude => {
+                    steps.extend(send(pasted(path)));
+                    steps.push(Step::Wait(ATTACH));
+                }
+                Part::Image(path) => burst.push_str(&pasted(path)),
+                Part::Text(text) => burst.push_str(&pasted(text)),
+            }
         }
     }
     if !burst.is_empty() {
@@ -238,6 +260,10 @@ fn pasting(agent: AgentKind, parts: &[&Part], paste: impl Fn(&str) -> Vec<Step>,
             Part::Image(path) if agent == AgentKind::Claude => {
                 steps.extend(paste(path));
                 steps.push(Step::Wait(ATTACH));
+            }
+            // Antigravity CLI attaches a path only when pasted on its own, right away.
+            Part::Image(path) if agent == AgentKind::Antigravity => {
+                steps.extend(paste(path));
             }
             Part::Image(path) | Part::Text(path) => burst.push(path),
         }
@@ -448,15 +474,28 @@ fn bracketed(text: &str) -> String {
 fn terminal(agent: AgentKind, tty: &str, parts: &[&Part], submit: SubmitKey) -> Vec<Step> {
     let mut steps = Vec::new();
     let mut burst: Vec<String> = Vec::new();
-    for part in parts {
-        match part {
-            // Claude Code attaches a pasted path after the paste: on its own, ahead of the text.
-            Part::Image(path) if agent == AgentKind::Claude => {
-                steps.push(Step::Script(in_terminal_tab(tty, &bracketed(path))));
-                steps.push(Step::Wait(ATTACH));
+    if agent == AgentKind::Antigravity {
+        let mut texts: Vec<&str> = Vec::new();
+        for part in parts {
+            match part {
+                Part::Image(path) => burst.push(bracketed(path)),
+                Part::Text(text) => texts.push(text),
             }
-            Part::Image(path) => burst.push(bracketed(path)),
-            Part::Text(text) => burst.push(bracketed(text)),
+        }
+        if !texts.is_empty() {
+            burst.push(bracketed(&texts.join("\n\n")));
+        }
+    } else {
+        for part in parts {
+            match part {
+                // Claude Code attaches a pasted path after the paste: on its own, ahead of the text.
+                Part::Image(path) if agent == AgentKind::Claude => {
+                    steps.push(Step::Script(in_terminal_tab(tty, &bracketed(path))));
+                    steps.push(Step::Wait(ATTACH));
+                }
+                Part::Image(path) => burst.push(bracketed(path)),
+                Part::Text(text) => burst.push(bracketed(text)),
+            }
         }
     }
     let mut what = burst.join(" & ");
@@ -1224,5 +1263,45 @@ mod tests {
         assert_eq!(launch_line(Path::new("/tmp/a b.sh")), "'/tmp/a b.sh'");
         let ghostty = open_terminal_script(&Host::Ghostty, Path::new("/r"), "'/t/x.sh'").unwrap();
         assert!(ghostty.contains("set initial input of c to \"'/t/x.sh'\" & linefeed"), "{ghostty}");
+    }
+
+    #[test]
+    fn types_into_antigravity_cli_with_separate_image_pastes() {
+        // tmux: image pasted on its own (no wait needed), then texts joined by a blank line, then Enter.
+        let tmux = Host::Tmux { socket: "/tmp/t".into(), pane: "%1".into() };
+        let steps = plan(&session(AgentKind::Antigravity, tmux), &parts(), Path::new("")).unwrap();
+        assert_eq!(steps.len(), 6, "{steps:?}");
+        assert!(matches!(&steps[0], Step::Run { stdin: Some(s), .. } if s == "/h/1.png"));
+        assert!(
+            matches!(&steps[2], Step::Run { stdin: Some(s), .. } if s == "The \"Pay\" button is too low.\n\n### 1. button")
+        );
+        assert!(matches!(&steps[5], Step::Run { args, .. } if args.last().map(String::as_str) == Some("Enter")));
+        // Pty: image in its own bracketed paste, then texts joined with blank line, then Return.
+        let pty = Host::Pty { name: "GNOME Terminal".into(), may_type: true };
+        let steps = plan(&session(AgentKind::Antigravity, pty), &parts(), Path::new("")).unwrap();
+        assert_eq!(
+            steps,
+            [
+                Step::Pty {
+                    tty: "ttys004".into(),
+                    text: "\x1b[200~/h/1.png\x1b[201~\x1b[200~The \"Pay\" button is too low.\r\r### 1. button\x1b[201~"
+                        .into(),
+                },
+                Step::Wait(BEFORE_SUBMIT),
+                Step::Pty { tty: "ttys004".into(), text: "\r".into() },
+            ]
+        );
+        // Terminal.app: one burst with image paste first, then joined text paste.
+        let steps = plan(&session(AgentKind::Antigravity, Host::Terminal), &parts(), Path::new("")).unwrap();
+        let [Step::Script(script)] = steps.as_slice() else { panic!("{steps:?}") };
+        assert!(
+            script.contains("\"[200~\" & \"/h/1.png\" & (character id 27) & \"[201~\"")
+                && script.contains("linefeed & \"\" & linefeed & \"### 1. button\""),
+            "{script}"
+        );
+        // Launch script uses `-i`.
+        let script =
+            launch_script(AgentKind::Antigravity, Path::new("/r/shop"), "-v is wrong", &[], "l1", &[]).unwrap();
+        assert!(script.ends_with("exec 'agy' '-i' '-v is wrong'\n"), "{script}");
     }
 }

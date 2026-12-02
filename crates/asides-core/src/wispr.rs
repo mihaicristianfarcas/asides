@@ -191,6 +191,23 @@ fn parse_timestamp(value: &Value) -> Option<DateTime<Utc>> {
     NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f").ok().map(|at| at.and_utc())
 }
 
+/// A SQLite URI opening `db` read-only and immutable: needed for a WAL-mode database whose writer
+/// closed cleanly (leaving no `-shm` file, which SQLite refuses to create in read-only mode). Only
+/// used when no `-wal` file is beside `db`.
+fn immutable_uri(db: &Path) -> String {
+    let raw = db.to_string_lossy().replace('\\', "/");
+    let escaped = raw.replace('%', "%25").replace('?', "%3F").replace('#', "%23");
+    let prefix = if escaped.starts_with('/') { "file:" } else { "file:///" };
+    format!("{prefix}{escaped}?mode=ro&immutable=1")
+}
+
+/// Whether `db` has no non-empty write-ahead log beside it (safe to read as immutable).
+fn no_wal(db: &Path) -> bool {
+    let mut wal = db.as_os_str().to_os_string();
+    wal.push("-wal");
+    std::fs::metadata(PathBuf::from(wal)).map(|m| m.len() == 0).unwrap_or(true)
+}
+
 /// Runs one read-only query on a database another app writes; rows come back as JSON objects, as
 /// `sqlite3 -json` gives them.
 #[cfg(not(target_os = "macos"))]
@@ -198,37 +215,58 @@ pub(crate) fn sqlite(db: &Path, sql: &str) -> Result<Vec<serde_json::Map<String,
     use rusqlite::types::ValueRef;
     let failed = |e: rusqlite::Error| format!("could not read Wispr Flow's history: {e}");
     let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let connection = rusqlite::Connection::open_with_flags(db, flags).map_err(failed)?;
-    connection.busy_timeout(std::time::Duration::from_secs(3)).map_err(failed)?;
-    let mut statement = connection.prepare(sql).map_err(failed)?;
-    let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
-    let mut rows = statement.query([]).map_err(failed)?;
-    let mut found = Vec::new();
-    while let Some(row) = rows.next().map_err(failed)? {
-        let mut object = serde_json::Map::new();
-        for (i, name) in names.iter().enumerate() {
-            let value = match row.get_ref(i).map_err(failed)? {
-                ValueRef::Null | ValueRef::Blob(_) => Value::Null,
-                ValueRef::Integer(n) => Value::from(n),
-                ValueRef::Real(x) => Value::from(x),
-                ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t).into_owned()),
-            };
-            object.insert(name.clone(), value);
+    let run = |connection: rusqlite::Connection| -> Result<Vec<serde_json::Map<String, Value>>, rusqlite::Error> {
+        connection.busy_timeout(std::time::Duration::from_secs(3))?;
+        let mut statement = connection.prepare(sql)?;
+        let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
+        let mut rows = statement.query([])?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            let mut object = serde_json::Map::new();
+            for (i, name) in names.iter().enumerate() {
+                let value = match row.get_ref(i)? {
+                    ValueRef::Null | ValueRef::Blob(_) => Value::Null,
+                    ValueRef::Integer(n) => Value::from(n),
+                    ValueRef::Real(x) => Value::from(x),
+                    ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t).into_owned()),
+                };
+                object.insert(name.clone(), value);
+            }
+            found.push(object);
         }
-        found.push(object);
+        Ok(found)
+    };
+    let first = rusqlite::Connection::open_with_flags(db, flags).and_then(run);
+    match first {
+        Ok(rows) => Ok(rows),
+        Err(_) if db.is_file() && no_wal(db) => {
+            rusqlite::Connection::open_with_flags(immutable_uri(db), flags | rusqlite::OpenFlags::SQLITE_OPEN_URI)
+                .and_then(run)
+                .map_err(failed)
+        }
+        Err(err) => Err(failed(err)),
     }
-    Ok(found)
 }
 
 /// Runs one read-only query on a database another app writes; rows come back as JSON objects.
 #[cfg(target_os = "macos")]
 pub(crate) fn sqlite(db: &Path, sql: &str) -> Result<Vec<serde_json::Map<String, Value>>, String> {
-    let out = Command::new(SQLITE3)
-        .args(["-readonly", "-json", "-cmd", ".timeout 3000"])
-        .arg(db)
-        .arg(sql)
-        .output()
-        .map_err(|e| format!("could not run sqlite3: {e}"))?;
+    let run = |target: &std::ffi::OsStr, readonly: bool| {
+        let mut cmd = Command::new(SQLITE3);
+        if readonly {
+            cmd.arg("-readonly");
+        }
+        cmd.args(["-json", "-cmd", ".timeout 3000"])
+            .arg(target)
+            .arg(sql)
+            .output()
+            .map_err(|e| format!("could not run sqlite3: {e}"))
+    };
+    let mut out = run(db.as_os_str(), true)?;
+    if !out.status.success() && db.is_file() && no_wal(db) {
+        let uri = immutable_uri(db);
+        out = run(std::ffi::OsStr::new(&uri), false)?;
+    }
     if !out.status.success() {
         return Err(format!("could not read Wispr Flow's history: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
@@ -354,5 +392,17 @@ mod tests {
         assert!(app_matches(Some("Google Chrome"), &apps(&["Safari", "Chrome"])));
         assert!(!app_matches(Some("Slack"), &apps(&["Safari"])));
         assert!(!app_matches(None, &apps(&["Safari"])));
+    }
+
+    #[test]
+    fn reads_a_closed_wal_database_readonly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("wal.db");
+        exec(&db, "PRAGMA journal_mode=WAL; CREATE TABLE t (title TEXT); INSERT INTO t VALUES ('Hello');");
+        // Cleanly closed, SQLite removes `-wal` and `-shm` while leaving WAL's header bytes (2, 2).
+        let _ = std::fs::remove_file(tmp.path().join("wal.db-wal"));
+        let _ = std::fs::remove_file(tmp.path().join("wal.db-shm"));
+        let rows = sqlite(&db, "SELECT title FROM t").unwrap();
+        assert_eq!(rows.first().and_then(|r| r.get("title")).and_then(Value::as_str), Some("Hello"));
     }
 }

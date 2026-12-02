@@ -61,7 +61,7 @@ through them slowly enough to read), or point at the name for the list (click it
 
 | | |
 |---|---|
-| Agents | Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Qwen Code, Cursor CLI, Droid, Amp, Kiro CLI, goose, Crush, Cline, Kilo Code, Auggie, Pi, Continue CLI, iFlow CLI, Mistral Vibe, Kimi Code, Letta Code and Aider. New sessions start with any of them but Amp, Crush, Cline, Kimi Code, Letta Code and Aider, which can't start with a message: start those yourself. |
+| Agents | Claude Code, Codex, OpenCode, Gemini CLI, Antigravity CLI, Copilot CLI, Qwen Code, Cursor CLI, Droid, Amp, Kiro CLI, goose, Crush, Cline, Kilo Code, Auggie, Pi, Continue CLI, iFlow CLI, Mistral Vibe, Kimi Code, Letta Code and Aider. New sessions start with any of them but Amp, Crush, Cline, Kimi Code, Letta Code and Aider, which can't start with a message: start those yourself. |
 | On a Mac | Terminal, iTerm and Ghostty (the first time, asides asks to control each: Automation), WezTerm and Diri (nothing to allow), kitty with its remote control on (`allow_remote_control yes` and `listen_on unix:/tmp/kitty` in kitty.conf). |
 | Anywhere | A pane of tmux, Zellij (0.44 or later) or GNU screen, and Neovim's terminal (0.10 or later), take text themselves: in Warp, VS Code, Zed, JetBrains' IDEs, Alacritty or any other app, run the agent in one of them. |
 - **History only**: keep it, send it later.
