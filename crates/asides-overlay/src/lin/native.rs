@@ -10,10 +10,11 @@
 //! - **Showing and hiding.** An X11 window can't be drawn while it's unmapped, and GPUI's swapchain
 //!   goes with its mapping: a hidden window stays mapped, off every screen (`AWAY`), and "where it
 //!   is" here is where it'd be (`PLACES`).
-//! - **The keyboard.** `XSetInputFocus` takes it. Going back, a focused X11 window is told to whom,
-//!   and on Wayland a window that's gone gives it back: the compositor's the one who knows. KWin
-//!   gives the keyboard only to its active window, which an override-redirect window can't be: a
-//!   stand-in is (`keyboard_stand_in`), and the keyboard's grabbed from it.
+//! - **The keyboard.** `XSetInputFocus` takes it (on GNOME once Mutter is sure to take it too:
+//!   `Mutter`). Going back, a focused X11 window is told to whom, and on Wayland a window that's
+//!   gone gives it back: the compositor's the one who knows. KWin gives the keyboard only to its
+//!   active window, which an override-redirect window can't be: a stand-in is
+//!   (`keyboard_stand_in`), and the keyboard's grabbed from it.
 //! - **Frozen**, what a desktop lets an app hold back is nothing: Alt+Tab can take the keyboard
 //!   away behind the frozen screens, and a click takes it back (`ui.rs`).
 //! - **The glass**: nothing blurs: the pill is its tint over what's behind (`set_glass`).
@@ -400,8 +401,157 @@ fn take_keyboard(server: &'static Server, window: u32) {
     if !places().lock().unwrap().contains_key(&(now as usize)) {
         BEFORE.store(now, Ordering::Relaxed);
     }
+    if let Some(mutter) = mutter() {
+        let (took, nudged) = mutter.lock().unwrap().focus(window, now == window);
+        if !took {
+            eprintln!("asides-overlay: GNOME didn't give the overlay the keyboard (asked first: {nudged})");
+        }
+        return debug(&format!("keyboard taken: {took}, Mutter asked first: {nudged}"));
+    }
     let _ = server.connection.set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME);
     let _ = server.connection.flush();
+}
+
+/// GNOME's (Mutter's) desktop.
+fn on_gnome() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|name| name.eq_ignore_ascii_case("GNOME")))
+}
+
+/// How long Mutter has to answer: it answers at once unless it's stuck.
+const MUTTER_ANSWERS: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Mutter, GNOME's window manager, keeps which window has the keyboard itself (on Wayland, where the
+/// keys go), and takes an X11 window's focus only from an event newer than its own last change of
+/// it: it compares serials of its own connection, which move only as it makes requests. Idle, as
+/// it is with a Wayland app in front, it took the overlay's focus for its own older change and
+/// kept the keyboard with the app behind the frozen screens, while X11 said the overlay had it (a
+/// click didn't take it back): no key reached asides. So it's asked twice for a window's frame
+/// extents first, which it answers by setting a property (requests of its own, seen done), and the
+/// focus is confirmed: Mutter names the window it took in `_NET_ACTIVE_WINDOW`.
+struct Mutter {
+    /// Its own: what it hears isn't GPUI's or the watcher's.
+    connection: RustConnection,
+    root: u32,
+    /// Never mapped, so Mutter doesn't manage it: the window whose frame extents are asked for.
+    asker: u32,
+    request_extents: Atom,
+    extents: Atom,
+    active: Atom,
+}
+
+fn mutter() -> Option<&'static Mutex<Mutter>> {
+    static MUTTER: OnceLock<Option<Mutex<Mutter>>> = OnceLock::new();
+    MUTTER
+        .get_or_init(|| {
+            if !on_gnome() {
+                return None;
+            }
+            let (connection, screen) = x11rb::connect(None).ok()?;
+            let root = connection.setup().roots.get(screen)?.root;
+            let atom = |name: &[u8]| connection.intern_atom(false, name).ok()?.reply().ok().map(|r| r.atom);
+            let (request_extents, extents) = (atom(b"_NET_REQUEST_FRAME_EXTENTS")?, atom(b"_NET_FRAME_EXTENTS")?);
+            let active = atom(b"_NET_ACTIVE_WINDOW")?;
+            let asker = connection.generate_id().ok()?;
+            let aux = CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+            let class = WindowClass::INPUT_ONLY;
+            connection.create_window(0, asker, root, -1, -1, 1, 1, 0, class, 0, &aux).ok()?;
+            connection.flush().ok()?;
+            Some(Mutex::new(Mutter { connection, root, asker, request_extents, extents, active }))
+        })
+        .as_ref()
+}
+
+impl Mutter {
+    /// Reads what the server says until `found` says it's what's awaited, or until `deadline`.
+    fn wait(
+        &self,
+        deadline: std::time::Instant,
+        mut found: impl FnMut(&Self, &x11rb::protocol::Event) -> bool,
+    ) -> bool {
+        use std::os::fd::AsRawFd;
+        loop {
+            while let Ok(Some(event)) = self.connection.poll_for_event() {
+                if found(self, &event) {
+                    return true;
+                }
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            // Until the server says more, or the deadline.
+            let mut fd = libc::pollfd { fd: self.connection.stream().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            let ms = left.as_millis().clamp(1, i32::MAX as u128) as i32;
+            // SAFETY: one pollfd, alive for the call.
+            if unsafe { libc::poll(&mut fd, 1, ms) } < 0
+                && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+            {
+                return false;
+            }
+        }
+    }
+
+    /// The window Mutter says has the keyboard.
+    fn active(&self) -> Option<u32> {
+        let cookie = self.connection.get_property(false, self.root, self.active, AtomEnum::WINDOW, 0, 1).ok()?;
+        cookie.reply().ok()?.value32()?.next().filter(|&w| w != 0)
+    }
+
+    /// Mutter will count the next focus it hears of: it has made two requests since its own last
+    /// change of it (setting a frame-extents property, each, seen done).
+    fn nudge(&self) -> bool {
+        // What came before isn't what's awaited.
+        while let Ok(Some(_)) = self.connection.poll_for_event() {}
+        let ask = ClientMessageEvent::new(32, self.asker, self.request_extents, [0u32; 5]);
+        let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        for _ in 0..2 {
+            let _ = self.connection.send_event(false, self.root, to, ask);
+        }
+        if self.connection.flush().is_err() {
+            return false;
+        }
+        let mut answers = 0;
+        self.wait(std::time::Instant::now() + MUTTER_ANSWERS, |m, event| {
+            let answer = matches!(event, x11rb::protocol::Event::PropertyNotify(p) if p.window == m.asker && p.atom == m.extents);
+            answers += usize::from(answer);
+            answers == 2
+        })
+    }
+
+    /// Gives `window` the keyboard, and waits until Mutter has it there. With X11's focus there
+    /// already (Mutter didn't take it), the focus goes away first: focusing it again would change
+    /// nothing Mutter hears of. (Mutter hears that as its window losing the keyboard, without making
+    /// a request of its own, and counts the focus coming back.) Says whether Mutter took it, and
+    /// whether it had answered first.
+    fn focus(&self, window: u32, already: bool) -> (bool, bool) {
+        if already && self.active() == Some(window) {
+            return (true, false);
+        }
+        let nudged = self.nudge();
+        let connection = &self.connection;
+        // Mutter's answer comes as a change of the root's property: heard from before it's asked for.
+        let hear =
+            |mask| connection.change_window_attributes(self.root, &ChangeWindowAttributesAux::new().event_mask(mask));
+        let _ = hear(EventMask::PROPERTY_CHANGE);
+        if already {
+            let _ = connection.set_input_focus(InputFocus::POINTER_ROOT, 1u32, x11rb::CURRENT_TIME);
+        }
+        let _ = connection.set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME);
+        let _ = connection.flush();
+        let took = self.active() == Some(window)
+            || self.wait(std::time::Instant::now() + MUTTER_ANSWERS, |m, event| {
+                matches!(event, x11rb::protocol::Event::PropertyNotify(p) if p.window == m.root && p.atom == m.active)
+                    && m.active() == Some(window)
+            });
+        let _ = hear(EventMask::NO_EVENT);
+        let _ = connection.flush();
+        (took, nudged)
+    }
+}
+
+/// Mutter says `window` has the keyboard too, where it's Mutter that says (elsewhere X11 alone does).
+fn mutter_agrees(window: u32) -> bool {
+    mutter().is_none_or(|m| m.lock().unwrap().active() == Some(window))
 }
 
 /// The overlay's window `window` gives the keyboard back. To an X11 window it was taken from, it's
@@ -572,20 +722,29 @@ pub fn activate() {
 }
 
 /// A click on a frozen screen: unless it has the keyboard already, it takes it, or what's typed into
-/// the card just opened there would go to the screen that has it.
+/// the card just opened there would go to the screen that has it (or, where Mutter didn't take the
+/// focus X11 gave, to the app behind).
 pub fn click_takes_keyboard(pointer: usize) {
     let Some(server) = server() else { return };
-    if focused(server) != pointer as u32 {
-        take_keyboard(server, pointer as u32);
+    let window = pointer as u32;
+    if focused(server) != window || !mutter_agrees(window) {
+        take_keyboard(server, window);
     }
 }
 
-/// The overlay has the keyboard. (A process with no overlay windows, the asides window's, is left to
-/// GPUI.)
+/// The overlay has the keyboard, as X11 says, and Mutter where it's Mutter that gives it. (A process
+/// with no overlay windows, the asides window's, is left to GPUI.)
 pub fn is_active() -> bool {
     let Some(server) = server() else { return true };
-    let places = places().lock().unwrap();
-    places.is_empty() || places.contains_key(&(focused(server) as usize))
+    let now = focused(server);
+    let ours = {
+        let places = places().lock().unwrap();
+        if places.is_empty() {
+            return true;
+        }
+        places.contains_key(&(now as usize))
+    };
+    ours && mutter_agrees(now)
 }
 
 /// The app in front (its process id), unless it's the overlay's: as the window manager says, if it's

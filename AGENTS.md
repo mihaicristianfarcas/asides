@@ -551,6 +551,10 @@ use `asides mcp`'s `get_aside`.
 - `pkill -f` in a command matches the shell running it; run test scripts from a file. Test processes
   left behind hold a tool's output pipe open: end every script by killing what it started.
 - The VM mounts the repository read-only: `Cargo.lock` changes must be made on the host.
+- Mutter takes an X11 focus change only if it's newer than its own last one, by serials of its own
+  connection, which move only as it makes requests: idle (a Wayland app in front, often after
+  Alt+Tab), it ignored the overlay's `XSetInputFocus` while X11 said the overlay had it, and no key
+  reached asides. `xprop -root _NET_ACTIVE_WINDOW` says what Mutter thinks (`native::Mutter`).
 
 ## Commits
 
