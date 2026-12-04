@@ -1841,7 +1841,7 @@ pub fn still(width: f32, look: &Look) -> AnyElement {
         },
         t,
     );
-    let sheet = keys_sheet_face(t, &look.keys, &look.freeze, &look.send, false);
+    let sheet = keys_sheet_face(t, &look.keys, &look.freeze, &look.send, false, true);
     div()
         .flex_none()
         .w(px(width))
@@ -2083,7 +2083,9 @@ pub fn try_pill(width: f32, pill: &TryPill, look: &Look, act: Act) -> AnyElement
     // would show through the glass), until a click outside them; else a note.
     let under: Option<AnyElement> = match (pill.away.is_some(), pill.list, pill.keys) {
         (false, true, _) => Some(list_view(None, pill.target, pill.agent, t, &row)),
-        (false, _, true) => Some(keys_sheet_face(t, &look.keys, &look.freeze, &look.send, false).into_any_element()),
+        (false, _, true) => {
+            Some(keys_sheet_face(t, &look.keys, &look.freeze, &look.send, false, true).into_any_element())
+        }
         _ => None,
     };
     let open = under.is_some();
