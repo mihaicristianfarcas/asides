@@ -2336,7 +2336,9 @@ impl AsidesWindow {
                     .flex()
                     .flex_col()
                     .when(cfg!(not(target_os = "macos")), |d| d.child(page_strip()))
-                    .children(detail),
+                    // What's left under the strip: at its full height the aside ran past the
+                    // window's bottom by the strip's (into the frame's shadow on Linux).
+                    .child(div().flex_1().min_h_0().children(detail)),
             )
             .child(divider)
             .into_any_element()
