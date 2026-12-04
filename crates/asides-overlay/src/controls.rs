@@ -1860,6 +1860,8 @@ pub fn toolbar_row(leading: Option<AnyElement>, trailing: Vec<AnyElement>) -> Di
         .gap(px(6.))
         // Short of room, the actions give way (their selects, `Select::shrinks_to`), not what leads.
         .child(div().flex_none().flex().items_center().children(leading))
+        // The room between moves the window, as the strip above does (a Mac's title bar does).
+        .when(cfg!(not(target_os = "macos")), |d| d.child(drag_area().flex_1().h_full()))
         .child(div().flex_shrink().min_w_0().flex().items_center().gap(px(6.)).children(trailing))
 }
 
