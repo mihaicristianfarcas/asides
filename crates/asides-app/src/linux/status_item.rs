@@ -2,7 +2,12 @@
 //! D-Bus menu (`ksni`), which is what panels show: KDE's, Ubuntu's and Cinnamon's, and GNOME's with
 //! the AppIndicator extension. `tray-icon` would bring GTK and libappindicator. A desktop without one
 //! has no status item: the shortcuts, the command and the asides window still do everything.
+//!
+//! The panel may come after the app: at login GNOME loads its extensions after it starts the apps
+//! that open at login, and a panel can restart. The item registers whenever one comes (ksni
+//! follows the watcher's D-Bus name).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use ksni::blocking::{Handle, TrayMethods};
@@ -236,8 +241,31 @@ struct Service {
     title: String,
 }
 
+/// No panel shows status items now (none has come yet, or it went away).
+static NO_PANEL: AtomicBool = AtomicBool::new(false);
+
+/// Whether a panel shows the item now.
+pub fn shown() -> bool {
+    !NO_PANEL.load(Ordering::Relaxed)
+}
+
 impl ksni::Tray for Service {
     const MENU_ON_ACTIVATE: bool = true;
+
+    fn watcher_online(&self) {
+        if NO_PANEL.swap(false, Ordering::Relaxed) {
+            eprintln!("asides: a panel shows the status item now");
+        }
+    }
+
+    /// Waits for a panel: ksni registers the item again when one comes.
+    fn watcher_offline(&self, _: ksni::OfflineReason) -> bool {
+        // At start (no service yet) `build` says it.
+        if !NO_PANEL.swap(true, Ordering::Relaxed) && SERVICE.get().is_some() {
+            eprintln!("asides: the panel showing the status item went away");
+        }
+        true
+    }
 
     fn id(&self) -> String {
         "asides".into()
@@ -330,11 +358,14 @@ impl TrayIconBuilder {
         self
     }
 
-    /// Fails on a desktop that shows no status items (GNOME without the AppIndicator extension):
-    /// the app goes on without one.
+    /// Fails only without a session bus. With no panel yet (GNOME without the AppIndicator
+    /// extension, or before it loads), the item waits for one: `shown` says so.
     pub fn build(self) -> anyhow::Result<TrayIcon> {
         let service = Service { menu: self.menu.unwrap_or_default(), icon: self.icon, title: self.tooltip };
-        let handle = service.spawn().map_err(|err| anyhow::anyhow!("{err}"))?;
+        let handle = service.assume_sni_available(true).spawn().map_err(|err| anyhow::anyhow!("{err}"))?;
+        if !shown() {
+            eprintln!("asides: no panel shows status items yet: the asides mark shows once one does");
+        }
         let _ = SERVICE.set(handle.clone());
         Ok(TrayIcon(handle))
     }
