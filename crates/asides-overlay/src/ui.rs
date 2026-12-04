@@ -3209,7 +3209,7 @@ fn keys_sheet(overlay: &Entity<Overlay>, o: &Overlay) -> AnyElement {
     let measure = overlay.clone();
     let shown = o.keys_sheet.shown();
     let slide = px((1.0 - shown) * if o.list_up { 6.0 } else { -6.0 });
-    keys_sheet_face(o.theme, &o.keys, &o.spec.freeze_shortcut, &o.spec.record_shortcut, o.live)
+    keys_sheet_face(o.theme, &o.keys, &o.spec.freeze_shortcut, &o.spec.record_shortcut, o.live, o.spec.clips)
         .occlude()
         .id("keys")
         .top(slide)

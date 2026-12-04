@@ -287,9 +287,14 @@ pub fn still_pill_with(pill: Still, t: Theme, button: &dyn Fn(&'static str, Div)
 // --- The keys at a glance ---
 
 /// The keys under the pill: what asides does, and the keys for it, as `keys` has them;
-/// `freeze` and `send` are the shortcuts, `live` says what the footer says.
-pub fn keys_sheet_face(t: Theme, k: &Keys, freeze: &str, send: &str, live: bool) -> Div {
+/// `freeze` and `send` are the shortcuts, `live` says what the footer says, `clips` whether this
+/// desktop records them (the keys do nothing otherwise).
+pub fn keys_sheet_face(t: Theme, k: &Keys, freeze: &str, send: &str, live: bool, clips: bool) -> Div {
     let label = |c: Cmd| k.label(c);
+    let clip_keys = [
+        ("Record the whole screen, live", label(Cmd::Clip)),
+        ("Record a pin's area (its card)", format!("{}K", keys::COMMAND)),
+    ];
     let where_it_goes = format!("Where it goes (↑ ↓, {})", keys::RETURN);
     let left: Vec<(&str, Vec<(&str, String)>)> = vec![
         (
@@ -338,12 +343,15 @@ pub fn keys_sheet_face(t: Theme, k: &Keys, freeze: &str, send: &str, live: bool)
                 ("Next session", label(Cmd::Target)),
                 (&where_it_goes, label(Cmd::Sessions)),
                 ("Live or frozen", freeze.to_string()),
-                ("Record the whole screen, live", label(Cmd::Clip)),
-                ("Record a pin's area (its card)", format!("{}K", keys::COMMAND)),
+            ]
+            .into_iter()
+            .chain(clip_keys.into_iter().filter(|_| clips))
+            .chain([
                 ("Send", format!("{} {}", label(Cmd::Done), send)),
                 ("Start over", label(Cmd::Restart)),
                 ("Close", label(Cmd::Close)),
-            ],
+            ])
+            .collect(),
         ),
     ];
     let cap = |text: String| {
