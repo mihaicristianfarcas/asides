@@ -71,10 +71,13 @@ systems (`linux/` in `asides-app`, `lin/` in `asides-overlay`). GPUI is vendored
   `WAYLAND_DISPLAY`. Its windows are override-redirect; a hidden one stays mapped off-screen (GPUI
   on X11 draws only what's mapped). The asides window is an ordinary window, native on the session's
   display server.
-- **The keyboard**: on X11 and GNOME, `XSetInputFocus`. KWin gives keys only to its active managed
-  window, so there a 1×1 managed stand-in is activated and the overlay grabs the keyboard; a grab's
-  keys reach only the grabbing connection, so a thread forwards them to GPUI's (`lin/native.rs`).
-  Handing back, the window manager refocuses, or the window saved, if it's a real client.
+- **The keyboard**: on X11 and GNOME, `XSetInputFocus`. Mutter takes it only if it's newer than its
+  own last focus change, by serials that move only as Mutter makes requests: idle, it kept the keys
+  with the app behind. The overlay has it set a property first, and checks `_NET_ACTIVE_WINDOW`.
+  KWin gives keys only to its active managed window, so there a 1×1 managed stand-in is activated
+  and the overlay grabs the keyboard; a grab's keys reach only the grabbing connection, so a thread
+  forwards them to GPUI's (`lin/native.rs`). Handing back, the window manager refocuses, or the
+  window saved, if it's a real client.
 - **Freezing** (`linux/capture.rs`): X11's `GetImage`; on Wayland, KWin's `ScreenShot2` (it allows
   apps whose desktop entry names the interface) or the Screenshot portal, which gives one picture
   of all monitors, cut up by RandR's layout. GNOME asks the user once, and shows its question only
