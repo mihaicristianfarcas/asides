@@ -28,7 +28,9 @@ Only the latest release is supported.
 - **On Linux**, where the kernel restricts one process reaching into another, typing into most
   terminals needs the helper `asides-keys` to hold `cap_sys_ptrace`, which you grant in setup to
   that file alone. It only writes keystrokes to terminals of your own, and drops the capability
-  before reading anything.
+  before reading anything. On Wayland, clips record only a screen you chose to share in the
+  desktop's dialog, and the desktop shows while it's shared; the answer asides keeps for the next
+  clips is a file of your user's.
 - **Your history** (`~/.asides`) and settings are files of your own user's. `asides mcp` lets the
   agents you add it to read your history.
 - **Agents look again only at what you pinned.** `asides look` (the MCP server's `look_again`)

@@ -71,15 +71,22 @@ systems (`linux/` in `asides-app`, `lin/` in `asides-overlay`). GPUI is vendored
   `WAYLAND_DISPLAY`. Its windows are override-redirect; a hidden one stays mapped off-screen (GPUI
   on X11 draws only what's mapped). The asides window is an ordinary window, native on the session's
   display server.
-- **The keyboard**: on X11 and GNOME, `XSetInputFocus`. KWin gives keys only to its active managed
-  window, so there a 1×1 managed stand-in is activated and the overlay grabs the keyboard; a grab's
-  keys reach only the grabbing connection, so a thread forwards them to GPUI's (`lin/native.rs`).
-  Handing back, the window manager refocuses, or the window saved, if it's a real client.
+- **The keyboard**: on X11 and GNOME, `XSetInputFocus`. Mutter takes it only if it's newer than its
+  own last focus change, by serials that move only as Mutter makes requests: idle, it kept the keys
+  with the app behind. The overlay has it set a property first, and checks `_NET_ACTIVE_WINDOW`.
+  KWin gives keys only to its active managed window, so there a 1×1 managed stand-in is activated
+  and the overlay grabs the keyboard; a grab's keys reach only the grabbing connection, so a thread
+  forwards them to GPUI's (`lin/native.rs`). Handing back, the window manager refocuses, or the
+  window saved, if it's a real client.
 - **Freezing** (`linux/capture.rs`): X11's `GetImage`; on Wayland, KWin's `ScreenShot2` (it allows
   apps whose desktop entry names the interface) or the Screenshot portal, which gives one picture
   of all monitors, cut up by RandR's layout. GNOME asks the user once, and shows its question only
   for the app in front: asides' window asks (setup's Screenshots row), and a freeze not yet allowed
   opens it there. The answer is read from the portal's permission store (`portal.rs`).
+- **Clips**: on X11, `GetImage` of the window in front or the area, on a timer. On Wayland, the
+  ScreenCast portal shares a monitor (its dialog once: the restore token is kept in
+  `screen-sharing`) and PipeWire, opened with `dlopen` (no build dependency), hands over frames as
+  the screen changes (`linux/screencast.rs`).
 - **Drawing**: GPUI on Vulkan. A GPUI process that crashes as it draws on the GPU (a driver's crash)
   is started again with Mesa's software Vulkan, and so is every one after (`linux/gpu.rs`).
 - **Shortcuts** (`linux/hotkeys.rs`): the first that applies of `XGrabKey`, GNOME's custom keyboard
@@ -188,8 +195,9 @@ crates/
     windows/          Windows' system.rs (macos.rs's), instance.rs (one copy, links), capture.rs
                       (GDI), elements.rs (UI Automation), clipboard.rs, terminal.rs (consoles),
                       authenticode.rs (who signed a file)
-    linux/            Linux's system.rs, instance.rs, capture.rs (X11, portal, KWin), elements.rs
-                      (AT-SPI), clipboard.rs, terminal.rs, hotkeys.rs, event_loop.rs, status_item.rs
+    linux/            Linux's system.rs, instance.rs, capture.rs (X11, portal, KWin), screencast.rs
+                      (clips on Wayland: ScreenCast, PipeWire), elements.rs (AT-SPI), clipboard.rs,
+                      terminal.rs, hotkeys.rs, event_loop.rs, status_item.rs
   asides-keys/     Linux: the helper that types into a pty (any terminal, where the system allows)
 third_party/gpui/     GPUI, patched for Linux (PATCHES.md)
 packaging/            Info.plist, icons, entitlements, Cloudflare Workers (download/, site/),
@@ -353,7 +361,7 @@ Break these only on purpose, and update this list.
 2. **Nothing polls.** Everything waits on what happens (input, notifications, FSEvents through
    `watch.rs`, kqueue, a process ending, a channel) or sleeps until the exact time something is
    due. A timer only where nothing says, and the code says why (the update check, the watchdog's
-   deadline: a stuck thread can't say so; a clip on Windows and Linux, where nothing says when the
+   deadline: a stuck thread can't say so; a clip on Windows and X11, where nothing says when the
    screen changes).
 3. **AppKit, tray and menu objects are touched on the main thread only** (the pasteboard excepted);
    on Windows, each window's messages on the thread that made it (UI Automation on a thread of its

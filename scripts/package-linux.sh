@@ -83,7 +83,7 @@ Architecture: $debarch
 Maintainer: Mihai-Cristian Farcaș <146859576+mihaicristianfarcas@users.noreply.github.com>
 Installed-Size: $size
 Depends: libc6 (>= 2.35), libstdc++6, libgcc-s1, libasound2t64 | libasound2, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, mesa-vulkan-drivers, fontconfig, libcap2-bin
-Recommends: xwayland, pkexec | policykit-1
+Recommends: xwayland, pkexec | policykit-1, libpipewire-0.3-0t64 | libpipewire-0.3-0
 Homepage: https://github.com/mihaicristianfarcas/asides
 Section: devel
 Priority: optional
@@ -111,6 +111,7 @@ Requires: (vulkan-loader or libvulkan1)
 Recommends: (mesa-vulkan-drivers or libvulkan_lvp)
 Recommends: (xorg-x11-server-Xwayland or xwayland)
 Recommends: polkit
+Recommends: (pipewire-libs or libpipewire-0_3-0)
 %global debug_package %{nil}
 %global __strip /bin/true
 %global _build_id_links none

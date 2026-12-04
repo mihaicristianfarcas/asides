@@ -551,6 +551,15 @@ use `asides mcp`'s `get_aside`.
 - `pkill -f` in a command matches the shell running it; run test scripts from a file. Test processes
   left behind hold a tool's output pipe open: end every script by killing what it started.
 - The VM mounts the repository read-only: `Cargo.lock` changes must be made on the host.
+- Mutter takes an X11 focus change only if it's newer than its own last one, by serials of its own
+  connection, which move only as it makes requests: idle (a Wayland app in front, often after
+  Alt+Tab), it ignored the overlay's `XSetInputFocus` while X11 said the overlay had it, and no key
+  reached asides. `xprop -root _NET_ACTIVE_WINDOW` says what Mutter thinks (`native::Mutter`).
+- GNOME starts the apps that open at login before its AppIndicator extension: the status item
+  waits for a StatusNotifierWatcher (ksni's `assume_sni_available`), or there was none until restart.
+- A ScreenCast portal restore token works once: each `Start` answers with the next one, kept
+  (`screencast.rs`). A test session needs `dbus-update-activation-environment` for the portals, and
+  headless GNOME's monitor is `Meta-0` for Mutter's RemoteDesktop.
 
 ## Commits
 

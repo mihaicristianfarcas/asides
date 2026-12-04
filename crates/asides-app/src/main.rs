@@ -29,6 +29,9 @@ mod icons;
 #[cfg_attr(target_os = "linux", path = "linux/instance.rs")]
 mod instance;
 mod overlay;
+#[cfg(target_os = "linux")]
+#[path = "linux/screencast.rs"]
+mod screencast;
 mod signature;
 mod stt;
 #[cfg_attr(target_os = "macos", path = "macos.rs")]
@@ -523,9 +526,11 @@ impl App {
             Err(err) => eprintln!("could not create the status item: {err:#}"),
         }
         // A desktop with nowhere for a status item (GNOME without its extension): started by hand,
-        // the user would see nothing happen. At login it just waits for its shortcuts.
+        // the user would see nothing happen. At login it just waits for its shortcuts, and for a
+        // panel (GNOME loads the extension after the apps that open at login).
         let started_by_hand = !std::env::args().any(|a| a == "--background" || a.starts_with("asides:"));
-        let without_tray = self.tray.is_none() && started_by_hand && !cfg!(feature = "dev-hooks");
+        let shown = self.tray.as_ref().is_some_and(Tray::shown);
+        let without_tray = !shown && started_by_hand && !cfg!(feature = "dev-hooks");
         self.icons = Some(icons);
         match Hotkeys::new(&self.config.shortcuts) {
             Ok(hotkeys) => {
