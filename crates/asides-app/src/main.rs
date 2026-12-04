@@ -29,6 +29,9 @@ mod icons;
 #[cfg_attr(target_os = "linux", path = "linux/instance.rs")]
 mod instance;
 mod overlay;
+#[cfg(target_os = "linux")]
+#[path = "linux/screencast.rs"]
+mod screencast;
 mod signature;
 mod stt;
 #[cfg_attr(target_os = "macos", path = "macos.rs")]

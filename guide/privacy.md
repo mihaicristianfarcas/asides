@@ -40,7 +40,9 @@ one process reaching into another (`ptrace_scope`, on Ubuntu and Arch), typing i
 needs the helper `asides-keys` to hold `cap_sys_ptrace`: setup's **Allow…** asks for your password
 and grants it to that file alone. The helper only writes keystrokes to terminals of your own and
 drops it before reading anything. tmux, Konsole and WezTerm need none of this, and an update
-replaces the file, so setup asks again.
+replaces the file, so setup asks again. On Wayland the first clip asks, in the desktop's own dialog,
+which screen to share; asides keeps the desktop's answer (`~/.local/share/asides/screen-sharing`)
+so the next clips don't ask. Delete it to be asked again.
 
 ## Uninstall
 

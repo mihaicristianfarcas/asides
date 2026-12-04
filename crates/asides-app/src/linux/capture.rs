@@ -200,10 +200,10 @@ fn from_x11(displays: &[u32]) -> Result<Vec<Capture>, String> {
     if captures.is_empty() { Err(error.unwrap_or_default()) } else { Ok(captures) }
 }
 
-/// On X11, what the window in front shows can be recorded (`watch`); a Wayland desktop shows the
-/// screen to its compositor alone, a picture at a time.
+/// Clips can be recorded: on X11, what the window in front shows (`watch`); on a Wayland desktop,
+/// which shows the screen to its compositor alone, the screen it shares (`screencast`).
 pub fn watches() -> bool {
-    !on_wayland()
+    !on_wayland() || crate::screencast::available()
 }
 
 /// How often a clip looks at the window in front. A timer because nothing here says when the screen
@@ -211,8 +211,18 @@ pub fn watches() -> bool {
 /// would say, but not what a compositing window manager draws on its own).
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
-/// The window in front, watched: dropped, it's watched no more (its thread ends as this closes).
-pub struct Watch(#[allow(dead_code)] Sender<()>);
+/// The window in front, watched: dropped, it's watched no more (its thread ends as this closes, or
+/// as it hears so).
+pub struct Watch(#[allow(dead_code)] Box<dyn Send>);
+
+/// Tells a watch of the shared screen to stop, when dropped.
+struct StopSharing(Sender<crate::screencast::Got>);
+
+impl Drop for StopSharing {
+    fn drop(&mut self) {
+        let _ = self.0.send(crate::screencast::Got::Stop);
+    }
+}
 
 /// A window recorded: the window manager's, where the server said it was then (its corner on the
 /// screen and its size, its shadow with it), and the part of the screen that's read for it (pixels).
@@ -224,6 +234,9 @@ type Recorded = (Window, (i16, i16, u16, u16), (i32, i32, i32, i32));
 /// changing size, is said first, with where asides' pill is over it. With no window in front as it
 /// starts (the desktop), it's the whole monitor under the pointer, to the end.
 pub fn watch(without: Option<i32>, shown: crate::clip::Take, failed: impl Fn(String) + Send + 'static) -> Watch {
+    if on_wayland() {
+        return watch_shared(None, shown, failed);
+    }
     let (stop, stopped) = channel::<()>();
     // Said from the thread, or here if it can't start: `Send`, not `Sync`, so behind a lock.
     let failed = Arc::new(Mutex::new(failed));
@@ -285,7 +298,7 @@ pub fn watch(without: Option<i32>, shown: crate::clip::Take, failed: impl Fn(Str
     if let Err(err) = spawned {
         (*failed.lock().unwrap())(format!("Could not start recording the screen: {err}"));
     }
-    Watch(stop)
+    Watch(Box::new(stop))
 }
 
 /// How often a clip of a pin's area looks at it: as often as a 60 Hz screen shows a frame (a flash
@@ -296,6 +309,9 @@ const AREA_LOOK_EVERY: Duration = Duration::from_micros(16_667);
 /// `shown` on a thread of its own until the `Watch` is dropped. Where asides' pill is over it is said
 /// first: it stays as it first was.
 pub fn watch_area(area: PtRect, shown: crate::clip::Take, failed: impl Fn(String) + Send + 'static) -> Watch {
+    if on_wayland() {
+        return watch_shared(Some(area), shown, failed);
+    }
     let (stop, stopped) = channel::<()>();
     let failed = Arc::new(Mutex::new(failed));
     let failing = failed.clone();
@@ -326,7 +342,130 @@ pub fn watch_area(area: PtRect, shown: crate::clip::Take, failed: impl Fn(String
     if let Err(err) = spawned {
         (*failed.lock().unwrap())(format!("Could not start recording the screen: {err}"));
     }
-    Watch(stop)
+    Watch(Box::new(stop))
+}
+
+/// On a Wayland desktop, a clip is of a screen the desktop shares (`screencast`): the one asides'
+/// pill is on, or the one `area` (global points) is on, cut to it. Its frames come as the desktop
+/// has something new to show, each handed to `shown` on a thread of its own until the `Watch` is
+/// dropped; where asides' own windows (the pill) are over it is said first, scaled to the frames.
+/// The first time, the desktop asks the user which screens to share, and the clip waits.
+fn watch_shared(area: Option<PtRect>, shown: crate::clip::Take, failed: impl Fn(String) + Send + 'static) -> Watch {
+    use crate::screencast::{self, Got};
+    let (tell, told) = channel::<Got>();
+    let stop = StopSharing(tell.clone());
+    let failed = Arc::new(Mutex::new(failed));
+    let failing = failed.clone();
+    let spawned = std::thread::Builder::new().name("asides-clip".into()).spawn(move || {
+        let failed = |why: String| (*failing.lock().unwrap())(why);
+        // Where, as Xwayland lays the screens out (and the overlay's windows on them).
+        let Ok((connection, screen)) = x11rb::connect(None) else {
+            return failed("Could not reach Xwayland, which asides' windows need.".into());
+        };
+        let Some(root) = connection.setup().roots.get(screen).cloned() else {
+            return failed("Xwayland has no such screen.".into());
+        };
+        let all: Vec<Monitor> = display::monitors_on(&connection, screen).into_iter().map(|l| l.monitor).collect();
+        let under = |(x, y): (i32, i32)| {
+            all.iter().find(|m| x >= m.left && x < m.left + m.width && y >= m.top && y < m.top + m.height).copied()
+        };
+        let (monitor, rect) = match area {
+            Some(area) => {
+                let rect = on_screen(display::rect_to_pixels(&all, area), &root);
+                let Some(m) = under((rect.0 + rect.2 / 2, rect.1 + rect.3 / 2)) else {
+                    return failed("That pin's area isn't on a screen any more.".into());
+                };
+                let (left, top) = (rect.0.max(m.left), rect.1.max(m.top));
+                let (right, bottom) =
+                    ((rect.0 + rect.2).min(m.left + m.width), (rect.1 + rect.3).min(m.top + m.height));
+                (m, (left, top, (right - left).max(1), (bottom - top).max(1)))
+            }
+            None => {
+                let whole = (0, 0, i32::from(root.width_in_pixels), i32::from(root.height_in_pixels));
+                // The pill: the smallest of asides' windows on a screen (the frozen screens are away).
+                let pill = overlay_rects(&connection, root.root, whole).into_iter().min_by_key(|r| r.width * r.height);
+                let middle = pill.map(|r| ((r.x + r.width / 2) as i32, (r.y + r.height / 2) as i32));
+                let main = all.iter().find(|m| m.primary).or(all.first()).copied();
+                let Some(m) = middle.and_then(under).or(main) else {
+                    return failed("Could not find the screen asides is on.".into());
+                };
+                (m, (m.left, m.top, m.width, m.height))
+            }
+        };
+        let ours = overlay_rects(&connection, root.root, rect);
+        drop(connection);
+        // The desktop asks on a thread of its own: a clip that ends meanwhile takes the question back.
+        let asking = Arc::new(screencast::Asking::default());
+        let (question, answer) = (asking.clone(), tell.clone());
+        let asked = std::thread::Builder::new()
+            .name("asides-clip-share".into())
+            .spawn(move || drop(answer.send(Got::Shared(screencast::share(&question)))));
+        if let Err(err) = asked {
+            return failed(format!("Could not ask the desktop to share its screen: {err}"));
+        }
+        let (mut cast, streams) = match told.recv() {
+            Ok(Got::Shared(Ok(shared))) => shared,
+            Ok(Got::Shared(Err(why))) => return failed(why),
+            // Nothing streams yet: only the clip ending comes before the answer.
+            _ => return asking.take_back(),
+        };
+        let Some(node) = screencast::stream_for(&streams, &monitor, all.len()) else {
+            screencast::forget();
+            return failed("The screen asides is on wasn't shared: the next clip asks again.".into());
+        };
+        let Some(remote) = cast.remote() else {
+            return failed("The desktop didn't open its screen's stream.".into());
+        };
+        let (width, height) = (f64::from(monitor.width.max(1)), f64::from(monitor.height.max(1)));
+        let crop = screencast::Crop {
+            x: f64::from(rect.0 - monitor.left) / width,
+            y: f64::from(rect.1 - monitor.top) / height,
+            width: f64::from(rect.2) / width,
+            height: f64::from(rect.3) / height,
+        };
+        // As often as X11's watches look: the whole screen less often than a pin's area.
+        let every = if area.is_some() { AREA_LOOK_EVERY } else { LOOK_EVERY };
+        let rate = (1.0 / every.as_secs_f64()).round() as u32;
+        let latest = Arc::new(Mutex::new(None));
+        let recording = match screencast::Recording::start(remote, node, crop, rate, latest.clone(), tell) {
+            Ok(recording) => recording,
+            Err(why) => return failed(why),
+        };
+        let mut first = true;
+        while let Ok(got) = told.recv() {
+            match got {
+                Got::Frame => {
+                    let Some(raw) = latest.lock().unwrap().take() else { continue };
+                    if std::mem::take(&mut first) {
+                        // asides' windows, in the frames' pixels (the desktop's may be finer).
+                        let sx = f64::from(raw.width) / f64::from(rect.2.max(1));
+                        let sy = f64::from(raw.height) / f64::from(rect.3.max(1));
+                        let scaled = |r: &Rect| {
+                            let (x, y) = ((f64::from(r.x) * sx).floor(), (f64::from(r.y) * sy).floor());
+                            let (w, h) = ((f64::from(r.width) * sx).ceil(), (f64::from(r.height) * sy).ceil());
+                            Rect::new(x as u32, y as u32, w as u32, h as u32)
+                        };
+                        shown(crate::clip::Shown::Another(None, ours.iter().map(scaled).collect()));
+                    }
+                    if let Some(frame) = raw.to_frame() {
+                        shown(crate::clip::Shown::Frame(frame));
+                    }
+                }
+                Got::Failed(why) => {
+                    failed(why);
+                    break;
+                }
+                Got::Stop | Got::Shared(_) => break,
+            }
+        }
+        // The stream first, then the desktop's sharing.
+        drop(recording);
+        drop(cast);
+    });
+    if let Err(err) = spawned {
+        (*failed.lock().unwrap())(format!("Could not start recording the screen: {err}"));
+    }
+    Watch(Box::new(stop))
 }
 
 /// The window in front, as the window manager says, and where the server has it: its corner on
