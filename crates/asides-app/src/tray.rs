@@ -75,6 +75,15 @@ pub struct View {
 }
 
 impl Tray {
+    /// Whether a panel shows it. On Linux one may come later (GNOME loads its AppIndicator
+    /// extension after the apps that open at login), and the item then shows by itself.
+    pub fn shown(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return tray_icon::shown();
+        #[cfg(not(target_os = "linux"))]
+        true
+    }
+
     pub fn new(config: &Config, icon: &StatusIcon) -> anyhow::Result<Tray> {
         let status = MenuItem::new("", false, None);
         let update = MenuItem::new("", true, None);
