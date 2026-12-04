@@ -555,6 +555,9 @@ use `asides mcp`'s `get_aside`.
   connection, which move only as it makes requests: idle (a Wayland app in front, often after
   Alt+Tab), it ignored the overlay's `XSetInputFocus` while X11 said the overlay had it, and no key
   reached asides. `xprop -root _NET_ACTIVE_WINDOW` says what Mutter thinks (`native::Mutter`).
+- A ScreenCast portal restore token works once: each `Start` answers with the next one, kept
+  (`screencast.rs`). A test session needs `dbus-update-activation-environment` for the portals, and
+  headless GNOME's monitor is `Meta-0` for Mutter's RemoteDesktop.
 
 ## Commits
 
