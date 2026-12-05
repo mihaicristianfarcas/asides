@@ -324,6 +324,14 @@ use `asides mcp`'s `get_aside`.
   of a blurred window shows gray behind it: capture its rect (`-R`). GPUI's material, `selection`,
   doesn't blur once linked with the macOS 26 SDK (releases had 15.5): what's behind showed sharp in
   local builds. `native::blur` sets `underWindowBackground`, as helio does.
+- GPUI lays out every element of a window each frame, scrolled out of view or not, and a scroll
+  draws the whole window again: 218 History rows took 10 ms of each frame (120 Hz leaves 8.3), and
+  either pane stuttered. The list draws only the rows near what shows, the rest kept as room of
+  their height (`history`). Time a frame on many asides with a window replay's `scroll` steps.
+- GPUI's line height is 1.618 times the text's size, unrounded, and each edge is rounded to the
+  screen's pixels where it lands: rows of text 56.83 points high came out 113 or 114 pixels (at 2×)
+  by where they were scrolled to. History's rows have whole-point lines and are a whole number of
+  pixels high (`pixels`), so each is as high as the next, and the room for those not drawn exact.
 - `truncate()` showed no ellipsis: GPUI kept a text layout measured without a width (patched,
   `PATCHES.md`). A toolbar's actions shrink only if their row lets them: `min_w_0`, and
   `Select::shrinks_to`.

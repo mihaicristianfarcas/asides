@@ -521,6 +521,8 @@ pub struct AsidesWindow {
     /// The glass pills behind the page and the aside selected, sliding to the next.
     nav_glide: Glide,
     list_glide: Glide,
+    /// The screen's pixels per point, as last drawn.
+    scale: f32,
     /// How wide the sidebar and History's list are (each as dragged, kept within what the window
     /// leaves when drawn), and the divider pressed: where the pointer and the panel's edge were.
     /// Dragged, the widths are saved as it's let go.
@@ -740,7 +742,7 @@ pub fn run() {
             let view = handle.update(cx, |_, window, _| native::view_pointer(window)).unwrap_or(0);
             let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
             match steps {
-                Some(steps) => return crate::replay::run_window(view, steps, dir, cx),
+                Some(steps) => return crate::replay::run_window(view, handle.into(), steps, dir, cx),
                 None => eprintln!("asides-overlay: no steps in {}", path.display()),
             }
         }
@@ -905,6 +907,7 @@ impl AsidesWindow {
             recorded_by_key: false,
             nav_glide: glides.0,
             list_glide: glides.1,
+            scale: 1.,
             layout,
             pressed: None,
             resized: false,
@@ -1762,6 +1765,7 @@ impl Render for AsidesWindow {
         let t = self.theme;
         self.width = f32::from(window.viewport_size().width) - 2. * frame_shadow(window);
         self.focused = window.focused(cx);
+        self.scale = window.scale_factor();
         controls::scroll_areas([self.page_scroll.clone(), self.list_scroll.clone(), self.aside_scroll.clone()]);
         self.clear_toast_when_due(cx);
         self.redraw_when_ago_changes(cx);
@@ -2175,81 +2179,156 @@ impl AsidesWindow {
         let marked = |text: String, found: Vec<Range<usize>>| {
             gpui::StyledText::new(text).with_highlights(found.into_iter().map(|r| (r, mark)))
         };
+        // The days' headings and the rows, in order. Only those near what shows are laid out (and
+        // the one selected, focused or Tab's), the others kept as room their height: laid out
+        // every frame, 218 asides took 10 ms of each, and scrolling either pane dropped frames.
+        enum Entry {
+            Day(String),
+            Aside(usize, Option<asides_core::search::Excerpt>),
+        }
+        let mut entries = Vec::new();
         for (index, &at) in listed.iter().enumerate() {
             let aside = &self.asides[at];
             let created = aside.created();
             if day != Some(created.date_naive()) {
                 day = Some(created.date_naive());
-                let label = match (today - created.date_naive()).num_days() {
+                entries.push(Entry::Day(match (today - created.date_naive()).num_days() {
                     0 => "Today".to_string(),
                     1 => "Yesterday".to_string(),
                     _ => created.format("%A %-d %B").to_string(),
-                };
-                list.push(
-                    div()
-                        .pt(px(if list.is_empty() { 4. } else { 14. }))
-                        .pb(px(4.))
-                        .px(px(10.))
-                        .text_size(px(Type::META))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.tertiary)
-                        .child(label)
-                        .into_any_element(),
-                );
+                }));
             }
-            let on = self.selected.as_ref() == Some(&aside.id);
-            let id = aside.id.clone();
-            let (glyph, where_, failed) = delivered(aside);
-            let (handle, ring) = focus[index].clone();
-            let title = aside.record.title.clone();
-            let (in_title, in_where, excerpt) = match self.searched.get(&aside.id).filter(|_| searching) {
-                Some((_, text)) => (
-                    self.query.found(&Searched::new(title.as_str())),
-                    self.query.found(&Searched::new(where_.as_str())),
-                    self.query.excerpt(text, &format!("{title}\n{where_}")),
-                ),
-                None => (Vec::new(), Vec::new(), None),
+            let excerpt = self.searched.get(&aside.id).filter(|_| searching).and_then(|(_, text)| {
+                let (_, where_, _) = delivered(aside);
+                self.query.excerpt(text, &format!("{}\n{where_}", aside.record.title))
+            });
+            entries.push(Entry::Aside(index, excerpt));
+        }
+        // Each kind's height, in whole pixels of the screen, so that every row is as high as the
+        // next wherever it lands (and the room of those not drawn is exact): the first heading, the
+        // others, a row, a row with what it says found.
+        let scale = self.scale;
+        let pixels = |points: f32| (points * scale - 0.001).ceil() / scale;
+        let row = 2. * (1. + 7.) + TITLE_LINE + 2. + META_LINE;
+        let heights = [4., 14.].map(|top| pixels(top + META_LINE + 4.));
+        let heights = [heights[0], heights[1], pixels(row), pixels(row + 2. + META_LINE)];
+        let gap = pixels(LIST_GAP);
+        let kind = |k: usize, entry: &Entry| match entry {
+            Entry::Day(_) if k == 0 => 0,
+            Entry::Day(_) => 1,
+            Entry::Aside(_, None) => 2,
+            Entry::Aside(_, Some(_)) => 3,
+        };
+        // What shows (before it's first drawn, plenty), and half of it again above and below.
+        let (offset, view) = (-f32::from(self.list_scroll.offset().y), self.list_scroll.bounds().size.height);
+        let shows = Some(f32::from(view)).filter(|h| *h > 0.).unwrap_or(1200.);
+        let near = (offset - shows / 2.)..(offset + shows * 1.5);
+        let room = |height: f32, entries: usize| {
+            div().flex_none().h(px(height + gap * entries.saturating_sub(1) as f32)).into_any_element()
+        };
+        let (mut y, mut skipped) = (0., (0., 0));
+        for (k, entry) in entries.into_iter().enumerate() {
+            let h = heights[kind(k, &entry)];
+            let shown = y + h >= near.start && y <= near.end;
+            y += h + gap;
+            let kept = match &entry {
+                Entry::Aside(index, _) => {
+                    *index == stop
+                        || self.selected.as_ref() == Some(&self.asides[listed[*index]].id)
+                        || self.focused.as_ref() == Some(&focus[*index].0)
+                }
+                Entry::Day(_) => false,
             };
-            list.push(
-                div()
-                    .id(SharedString::from(format!("aside-{id}")))
-                    .track_focus(&handle.tab_stop(index == stop))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
+            if !shown && !kept {
+                skipped = (skipped.0 + h, skipped.1 + 1);
+                continue;
+            }
+            if skipped.1 > 0 {
+                list.push(room(skipped.0, skipped.1));
+                skipped = (0., 0);
+            }
+            let element = match entry {
+                Entry::Day(label) => div()
+                    .flex_none()
+                    .h(px(h))
+                    .pt(px(if k == 0 { 4. } else { 14. }))
                     .px(px(10.))
-                    .py(px(7.))
-                    .rounded(px(Radius::ROW))
-                    .border_1()
-                    .border_color(hex(0, 0.0))
-                    .relative()
-                    .child(self.list_glide.item(at))
-                    // Hovered, it stays so once picked, as the selection slides to it.
-                    .hover(|s| s.bg(t.hover))
-                    .when(!on, |d| d.cursor_pointer())
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_aside(&id, cx)))
-                    .when(ring, |d| d.child(controls::focus_ring(t, Radius::ROW, 0.)))
-                    .child(div().truncate().font_weight(FontWeight::MEDIUM).child(marked(title, in_title)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(Type::META))
-                            .text_color(if failed { t.danger } else { t.tertiary })
-                            .child(div().flex_none().child(created.format("%H:%M").to_string()))
-                            .child(icon(glyph, 11., if failed { t.danger } else { t.tertiary }))
-                            .child(div().truncate().child(marked(where_, in_where))),
-                    )
-                    .children(excerpt.map(|e| {
-                        div()
-                            .truncate()
-                            .text_size(px(Type::META))
-                            .text_color(t.secondary)
-                            .child(marked(e.text, e.found))
-                    }))
+                    .text_size(px(Type::META))
+                    .line_height(px(META_LINE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.tertiary)
+                    .child(label)
                     .into_any_element(),
-            );
+                Entry::Aside(index, excerpt) => {
+                    let at = listed[index];
+                    let aside = &self.asides[at];
+                    let created = aside.created();
+                    let on = self.selected.as_ref() == Some(&aside.id);
+                    let id = aside.id.clone();
+                    let (glyph, where_, failed) = delivered(aside);
+                    let (handle, ring) = focus[index].clone();
+                    let title = aside.record.title.clone();
+                    let (in_title, in_where) = match searching {
+                        true => (
+                            self.query.found(&Searched::new(title.as_str())),
+                            self.query.found(&Searched::new(where_.as_str())),
+                        ),
+                        false => (Vec::new(), Vec::new()),
+                    };
+                    div()
+                        .id(SharedString::from(format!("aside-{id}")))
+                        .track_focus(&handle.tab_stop(index == stop))
+                        .flex_none()
+                        .h(px(h))
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .px(px(10.))
+                        .py(px(7.))
+                        .rounded(px(Radius::ROW))
+                        .border_1()
+                        .border_color(hex(0, 0.0))
+                        .relative()
+                        .child(self.list_glide.item(at))
+                        // Hovered, it stays so once picked, as the selection slides to it.
+                        .hover(|s| s.bg(t.hover))
+                        .when(!on, |d| d.cursor_pointer())
+                        .on_click(cx.listener(move |this, _, _, cx| this.show_aside(&id, cx)))
+                        .when(ring, |d| d.child(controls::focus_ring(t, Radius::ROW, 0.)))
+                        .child(
+                            div()
+                                .truncate()
+                                .line_height(px(TITLE_LINE))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(marked(title, in_title)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(px(Type::META))
+                                .line_height(px(META_LINE))
+                                .text_color(if failed { t.danger } else { t.tertiary })
+                                .child(div().flex_none().child(created.format("%H:%M").to_string()))
+                                .child(icon(glyph, 11., if failed { t.danger } else { t.tertiary }))
+                                .child(div().truncate().child(marked(where_, in_where))),
+                        )
+                        .children(excerpt.map(|e| {
+                            div()
+                                .truncate()
+                                .text_size(px(Type::META))
+                                .line_height(px(META_LINE))
+                                .text_color(t.secondary)
+                                .child(marked(e.text, e.found))
+                        }))
+                        .into_any_element()
+                }
+            };
+            list.push(element);
+        }
+        if skipped.1 > 0 {
+            list.push(room(skipped.0, skipped.1));
         }
         // The aside shown, if it's listed; else, while searching, that none was found.
         let chosen = self
@@ -2318,7 +2397,7 @@ impl AsidesWindow {
                             .pb(px(10.))
                             .flex()
                             .flex_col()
-                            .gap(px(1.))
+                            .gap(px(gap))
                             .relative()
                             .on_key_down(arrows)
                             .child(self.list_glide.layer(chosen, t.selected, t.selected_stroke, Radius::ROW))
@@ -4564,6 +4643,13 @@ fn editor_look(t: Theme) -> Look {
         selection: t.accent.opacity(0.35),
     }
 }
+
+/// The History list: between its entries, and its rows' lines (whole points: GPUI's own line
+/// heights, 1.618 times the text's size, made a row 56.83 points, rounded to 113 or 114 pixels
+/// where it landed).
+const LIST_GAP: f32 = 1.;
+const TITLE_LINE: f32 = 21.;
+const META_LINE: f32 = 18.;
 
 /// A page: the strip along the title bar, then its content in a column, scrolling.
 fn page(id: &'static str, scroll: &ScrollHandle, t: Theme, content: impl IntoElement) -> AnyElement {
