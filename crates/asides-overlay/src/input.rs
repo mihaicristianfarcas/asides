@@ -2,11 +2,13 @@
 //! selection (with the mouse, a word with a double click, a line with three; with Shift and the
 //! keys that move the caret), copy and paste, and moving and deleting as each system's fields do:
 //! on a Mac ⌥ a word and ⌘ to the ends (⌥⌫, ⌘⌫; with fn, forward), elsewhere Ctrl a word, and Home
-//! and End. Long text wraps, and the field grows a line at a time to show it, up to `MAX_LINES`;
-//! past that it scrolls, keeping the caret in view. One paragraph: Return saves the setting, or the
-//! card. Its colors are a [`Look`].
+//! and End. Its colors are a [`Look`].
 //!
-//! A note ([`TextInput::note`], a pin's card's and a clip's tooltip's) takes lines too: ⇧Return
+//! A field ([`TextInput::new`], a setting's and History's search) is one row, as tall as its box:
+//! what doesn't fit scrolls sideways, keeping the caret in view, and Return saves the setting.
+//!
+//! A note ([`TextInput::note`], a pin's card's and a clip's tooltip's) wraps, and grows a line at a
+//! time to show it, up to `MAX_LINES`; past that it scrolls, keeping the caret in view. ⇧Return
 //! breaks the line (Return still closes the card), the arrows go up and down its rows, and Home
 //! and End to the row's ends. An area ([`TextInput::area`]) is all lines (an aside's Markdown, in
 //! History): Return breaks the line, and ⌘Z undoes.
@@ -67,7 +69,7 @@ pub const CONTEXT: &str = "FeedbackInput";
 pub const NOTE_CONTEXT: &str = "NoteInput";
 /// An area's: its keys go further.
 pub const AREA_CONTEXT: &str = "TextArea";
-/// The field grows to this many lines, then scrolls.
+/// A note grows to this many lines, then scrolls.
 const MAX_LINES: usize = 8;
 /// Typing within this of the last change undoes with it.
 const UNDO_GROUP: Duration = Duration::from_millis(600);
@@ -198,8 +200,8 @@ pub struct TextInput {
     last_layout: Option<Layout>,
     last_bounds: Option<Bounds<Pixels>>,
     line_height: Pixels,
-    /// How far the text is scrolled up, past `max_lines`.
-    scroll: Pixels,
+    /// How far the text is scrolled: up past `max_lines` (a note, an area), or along a field's row.
+    scroll: Point<Pixels>,
     /// The caret and length the scroll last followed: it follows again when they change.
     followed: Option<(usize, usize)>,
     is_selecting: bool,
@@ -208,6 +210,9 @@ pub struct TextInput {
     multiline: bool,
     /// A note: one paragraph that ⇧Return breaks into lines, the arrows going through its rows.
     lines: bool,
+    /// Long text wraps (a note, an area). A field doesn't: it is one row, as tall as its box (a
+    /// setting's is 26 points, and wrapped text ran out of it).
+    wraps: bool,
     pub max_lines: usize,
     /// Drawn without its own box (padding, border, background): what holds it draws one.
     pub bare: bool,
@@ -281,11 +286,12 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             line_height: px(18.),
-            scroll: px(0.),
+            scroll: Point::default(),
             followed: None,
             is_selecting: false,
             multiline: false,
             lines: false,
+            wraps: false,
             max_lines: MAX_LINES,
             bare: false,
             control: false,
@@ -298,7 +304,7 @@ impl TextInput {
 
     /// A pin's note (its card's, a clip's tooltip's): it wraps, and ⇧Return breaks its lines.
     pub fn note(content: &str, placeholder: &str, cx: &mut Context<Self>) -> TextInput {
-        TextInput { lines: true, ..TextInput::new(content, placeholder, cx) }
+        TextInput { lines: true, wraps: true, ..TextInput::new(content, placeholder, cx) }
     }
 
     /// An area of lines in `font`, the caret at the start, as tall as its place (`flex_1` in a
@@ -306,6 +312,7 @@ impl TextInput {
     pub fn area(content: &str, font: &str, cx: &mut Context<Self>) -> TextInput {
         TextInput {
             multiline: true,
+            wraps: true,
             font: Some(font.to_string().into()),
             selected_range: 0..0,
             ..TextInput::new(content, "", cx)
@@ -597,7 +604,15 @@ impl TextInput {
 
     fn on_scroll(&mut self, event: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
         // Kept within the text when it's drawn next.
-        self.scroll = (self.scroll - event.delta.pixel_delta(self.line_height).y).max(px(0.));
+        let delta = event.delta.pixel_delta(self.line_height);
+        if self.wraps {
+            self.scroll.y = (self.scroll.y - delta.y).max(px(0.));
+        } else if delta.x.abs() > delta.y.abs() {
+            self.scroll.x = (self.scroll.x - delta.x).max(px(0.));
+        } else {
+            // A field's row scrolls only sideways: up and down scroll the page it's on.
+            return;
+        }
         cx.stop_propagation();
         cx.notify();
     }
@@ -624,7 +639,7 @@ impl TextInput {
         let (Some(bounds), Some(layout)) = (self.last_bounds.as_ref(), self.last_layout.as_ref()) else {
             return 0;
         };
-        let local = position - bounds.origin + point(px(0.), self.scroll);
+        let local = position - bounds.origin + self.scroll;
         if local.y < px(0.) {
             return 0;
         }
@@ -637,7 +652,7 @@ impl TextInput {
     /// Where `index` is drawn, from the top-left corner of the field (scrolled).
     fn position(&self, index: usize) -> Point<Pixels> {
         let at = self.last_layout.as_ref().and_then(|l| l.position(index));
-        at.unwrap_or_default() - point(px(0.), self.scroll)
+        at.unwrap_or_default() - self.scroll
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
@@ -799,7 +814,7 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let local = self.last_bounds?.localize(&point)? + gpui::point(px(0.), self.scroll);
+        let local = self.last_bounds?.localize(&point)? + self.scroll;
         let utf8_index = self.last_layout.as_ref()?.index_at(local)?;
         Some(self.offset_to_utf16(utf8_index))
     }
@@ -818,8 +833,8 @@ struct PrepaintState {
     layout: Option<Layout>,
     cursor: Option<PaintQuad>,
     selection: Vec<PaintQuad>,
-    scroll: Pixels,
-    followed: (usize, usize),
+    scroll: Point<Pixels>,
+    followed: Option<(usize, usize)>,
     /// Past `MAX_LINES`: where in the text the field shows.
     thumb: Option<PaintQuad>,
 }
@@ -923,8 +938,13 @@ impl Element for TextElement {
             style.size.height = relative(1.).into();
             return (window.request_layout(style, None, cx), metrics(window));
         }
-        let (text, runs) = self.runs(window, cx);
         let metrics = metrics(window);
+        // A field is one row.
+        if !self.input.read(cx).wraps {
+            style.size.height = metrics.line_height.into();
+            return (window.request_layout(style, None, cx), metrics);
+        }
+        let (text, runs) = self.runs(window, cx);
         let max_lines = self.input.read(cx).max_lines.max(1);
         // As tall as the wrapped text, up to `max_lines`: a line more only once the text wraps.
         let layout = window.request_measured_layout(style, move |known, available, window, _| {
@@ -948,26 +968,44 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let (text, runs) = self.runs(window, cx);
-        let layout = shape(text, &runs, *metrics, Some(bounds.size.width), window);
+        let wraps = self.input.read(cx).wraps;
+        let layout = shape(text, &runs, *metrics, wraps.then_some(bounds.size.width), window);
         let line_height = metrics.line_height;
         let input = self.input.read(cx);
         let selected = input.selected_range.clone();
         let position = |index: usize| layout.as_ref().and_then(|l| l.position(index));
-        // Past `max_lines`: scrolled to keep the caret in view as it moves or the text changes,
-        // otherwise where the wheel left it.
+        // Scrolled to keep the caret in view as it moves or the text changes, otherwise where the
+        // wheel left it: a note or an area past `max_lines`, up and down; a field along its row.
         let total = line_height * layout.as_ref().map_or(1, Layout::rows) as f32;
-        let mut scroll = input.scroll.min((total - bounds.size.height).max(px(0.)));
-        let followed = (input.cursor_offset(), input.content.len());
-        if input.followed != Some(followed) {
-            let caret = position(input.cursor_offset()).unwrap_or_default().y;
-            scroll = scroll.min(caret).max(caret + line_height - bounds.size.height);
+        let mut followed = Some((input.cursor_offset(), input.content.len()));
+        let caret = position(input.cursor_offset()).unwrap_or_default();
+        let mut scroll = input.scroll;
+        if wraps {
+            scroll.y = scroll.y.min((total - bounds.size.height).max(px(0.)));
+            if input.followed != followed {
+                scroll.y = scroll.y.min(caret.y).max(caret.y + line_height - bounds.size.height);
+            }
+        } else {
+            // With room for the caret after the last letter.
+            let width = layout.as_ref().and_then(|l| l.lines.first()).map_or(px(0.), |(_, line, _)| line.width());
+            let beyond = (width + px(2.) - bounds.size.width).max(px(0.));
+            scroll.x = scroll.x.min(beyond);
+            if !input.focus_handle.is_focused(window) {
+                // Not being edited, it shows its start, as a Mac's fields do; focused again, it
+                // follows the caret wherever it is.
+                scroll.x = px(0.);
+                followed = None;
+            } else if input.followed != followed {
+                scroll.x = scroll.x.min(caret.x).max(caret.x + px(2.) - bounds.size.width).min(beyond);
+            }
+            scroll.y = px(0.);
         }
-        let thumb = (total > bounds.size.height).then(|| {
+        let thumb = (wraps && total > bounds.size.height).then(|| {
             let height = bounds.size.height * (bounds.size.height / total);
-            let top = bounds.top() + bounds.size.height * (scroll / total);
+            let top = bounds.top() + bounds.size.height * (scroll.y / total);
             fill(Bounds::new(point(bounds.right() + px(4.), top), size(px(2.), height)), input.look.placeholder)
         });
-        let at = |index: usize| bounds.origin + position(index).unwrap_or_default() - point(px(0.), scroll);
+        let at = |index: usize| bounds.origin + position(index).unwrap_or_default() - scroll;
         let (start, end) = (at(selected.start), at(selected.end));
         let (selection, cursor) = if selected.is_empty() {
             let caret = Bounds::new(at(input.cursor_offset()), size(px(2.), line_height));
@@ -1016,7 +1054,7 @@ impl Element for TextElement {
             }
             for (_, line, top) in layout.iter().flat_map(|l| &l.lines) {
                 // Only the lines that show.
-                let origin = bounds.origin + point(px(0.), *top - scroll);
+                let origin = bounds.origin + point(-scroll.x, *top - scroll.y);
                 let height = line_height * (line.wrap_boundaries().len() + 1) as f32;
                 if origin.y + height >= bounds.top() && origin.y <= bounds.bottom() {
                     let _ = line.paint(origin, line_height, TextAlign::Left, Some(bounds), window, cx);
@@ -1036,7 +1074,7 @@ impl Element for TextElement {
             input.last_bounds = Some(bounds);
             input.line_height = line_height;
             input.scroll = scroll;
-            input.followed = Some(followed);
+            input.followed = followed;
         });
     }
 }
