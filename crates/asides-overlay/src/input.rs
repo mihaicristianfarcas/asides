@@ -211,6 +211,9 @@ pub struct TextInput {
     pub max_lines: usize,
     /// Drawn without its own box (padding, border, background): what holds it draws one.
     pub bare: bool,
+    /// A setting's field: as tall as the window's other controls (selects, steppers, keys), with
+    /// their text (it was 32 points beside their 26).
+    pub control: bool,
     font: Option<SharedString>,
     /// What it was before each change (text and selection), to undo, and what was undone, to redo;
     /// and when it last changed (typing goes back in one step).
@@ -285,6 +288,7 @@ impl TextInput {
             lines: false,
             max_lines: MAX_LINES,
             bare: false,
+            control: false,
             font: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -1099,6 +1103,15 @@ impl Render for TextInput {
             .line_height(px(if area { 20. } else { 18. }))
             .when(area, |d| d.flex_1().min_h_0().px(px(12.)).py(px(10.)).rounded(px(8.)))
             .when(self.bare, |d| d.px_0().py_0().border_0().rounded_none())
+            .when(self.control, |d| {
+                d.h(gpui::px(crate::controls::Metrics::CONTROL))
+                    .py_0()
+                    .px(gpui::px(9.))
+                    .items_center()
+                    .rounded(gpui::px(crate::controls::Radius::CONTROL))
+                    .text_size(gpui::px(12.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+            })
             .when_some(self.font.clone(), |d, font| d.font_family(font))
             .text_color(self.look.text)
             .child(TextElement { input: cx.entity() })

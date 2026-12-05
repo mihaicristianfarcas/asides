@@ -1524,7 +1524,10 @@ impl AsidesWindow {
                 input
             }
         };
-        input.update(cx, |input, _| input.look = look);
+        input.update(cx, |input, _| {
+            input.look = look;
+            input.control = true;
+        });
         // The setting changed elsewhere: shown, unless it's being edited.
         if let Some((_, shown)) = self.fields.get_mut(id)
             && *shown != value
@@ -1552,7 +1555,7 @@ impl AsidesWindow {
                 _ => {}
             }))
             .child(input)
-            .when(ring, |d| d.child(controls::focus_ring(t, 6., 2.)))
+            .when(ring, |d| d.child(controls::focus_ring(t, Radius::CONTROL, 2.)))
             .into_any_element()
     }
 

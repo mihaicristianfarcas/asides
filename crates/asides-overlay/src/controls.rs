@@ -1744,23 +1744,44 @@ impl RenderOnce for Stepper {
 /// Keys as keycaps (`labels`), which a click records anew: waiting, it asks for them; without
 /// any, it says so.
 pub fn key_recorder(id: impl Into<ElementId>, labels: Vec<String>, recording: bool, t: Theme) -> Stateful<Div> {
+    let id = id.into();
+    let group = SharedString::from(format!("{id}"));
+    // Each key a control, as tall as the selects and steppers beside it (keycaps of 20 points
+    // looked smaller than them), lighter as the pointer is over any of them.
+    let key = |label: SharedString| {
+        let group = group.clone();
+        kbd(label, t)
+            .h(px(Metrics::CONTROL))
+            .px(px(9.))
+            .rounded(px(Radius::CONTROL))
+            .group_hover(group, move |s| s.bg(t.control_hover))
+    };
     let chips: Vec<AnyElement> = if recording {
-        vec![kbd("Type the keys…", t).border_color(t.accent).text_color(t.primary).into_any_element()]
+        vec![key("Type the keys…".into()).border_color(t.accent).text_color(t.primary).into_any_element()]
     } else if labels.is_empty() {
-        vec![div().px(px(4.)).text_size(px(12.)).text_color(t.tertiary).child("None").into_any_element()]
+        vec![
+            div()
+                .h(px(Metrics::CONTROL))
+                .flex()
+                .items_center()
+                .px(px(4.))
+                .text_size(px(12.))
+                .text_color(t.tertiary)
+                .child("None")
+                .into_any_element(),
+        ]
     } else {
-        labels.into_iter().map(|label| kbd(label, t).into_any_element()).collect()
+        labels.into_iter().map(|label| key(label.into()).into_any_element()).collect()
     };
     div()
         .id(id)
+        .group(group)
         .flex_none()
         .flex()
         .items_center()
         .gap(px(4.))
-        .p(px(3.))
         .rounded(px(Radius::CONTROL))
         .cursor_pointer()
-        .hover(move |s| s.bg(t.hover))
         .children(chips)
 }
 
