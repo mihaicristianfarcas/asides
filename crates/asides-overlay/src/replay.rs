@@ -84,6 +84,8 @@ struct Step {
     clip_over: bool,
     /// Milliseconds the main thread is held, as if stuck.
     stall: Option<u64>,
+    /// A trackpad's scroll at a point of the asides window, this many points down (up, negative).
+    scroll: Option<(f32, f32, f32)>,
     capture: Option<String>,
 }
 
@@ -153,10 +155,17 @@ fn send(view: usize, offset: (f64, f64), step: &Step) {
 }
 
 /// Development (`ASIDES_WINDOW_REPLAY=<steps.json>`): plays steps in the asides window (its view
-/// `view`): keys (`press`, `key`, `keyup`, `type`), the mouse (`move`, `down`, `up`, in the window's
-/// points from its top left), `wait`, and `capture`s of the window as it shows, into `dir`. Then it
-/// quits.
-pub fn run_window(view: usize, steps: serde_json::Value, dir: std::path::PathBuf, cx: &mut App) {
+/// `view`, its window `handle`): keys (`press`, `key`, `keyup`, `type`), the mouse (`move`, `down`,
+/// `up`, in the window's points from its top left), a trackpad's scroll (`{"scroll": [x, y, dy]}`, as
+/// GPUI has it from the platform), `wait`, and `capture`s of the window as it shows, into `dir`. Then
+/// it quits.
+pub fn run_window(
+    view: usize,
+    handle: gpui::AnyWindowHandle,
+    steps: serde_json::Value,
+    dir: std::path::PathBuf,
+    cx: &mut App,
+) {
     let steps: Vec<Step> = match serde_json::from_value(steps) {
         Ok(steps) => steps,
         Err(err) => return eprintln!("asides-overlay: bad replay: {err}"),
@@ -166,6 +175,19 @@ pub fn run_window(view: usize, steps: serde_json::Value, dir: std::path::PathBuf
         for step in steps {
             // Outside any update: GPUI updates the window to handle each event.
             send(view, (0.0, 0.0), &step);
+            if let Some((x, y, dy)) = step.scroll {
+                // Dispatched as the platform's own are (`replay` has none to make on Linux).
+                let _ = gpui::AppContext::update_window(cx, handle, |_, window, cx| {
+                    use gpui::{PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, point, px};
+                    let event = ScrollWheelEvent {
+                        position: point(px(x), px(y)),
+                        delta: ScrollDelta::Pixels(point(px(0.), px(-dy))),
+                        modifiers: Default::default(),
+                        touch_phase: TouchPhase::Moved,
+                    };
+                    let _ = window.dispatch_event(PlatformInput::ScrollWheel(event), cx);
+                });
+            }
             cx.background_executor().timer(Duration::from_millis(step.wait.unwrap_or(120))).await;
             if let Some(name) = &step.capture {
                 capture_window(view, &dir.join(name));
@@ -185,6 +207,16 @@ pub(crate) fn capture_window(view: usize, path: &std::path::Path) {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn capture_window(view: usize, path: &std::path::Path) {
+    // Left where it is (`ASIDES_WINDOW_QUIET`), the window may be under others: by its number.
+    if std::env::var_os("ASIDES_WINDOW_QUIET").is_some()
+        && let Some(number) = crate::native::window_number(view)
+    {
+        let status = std::process::Command::new("screencapture")
+            .args(["-x", "-o", "-l", &number.to_string()])
+            .arg(path)
+            .status();
+        return eprintln!("captured {} ({status:?})", path.display());
+    }
     let main = crate::native::screens().into_iter().find(|(_, f)| f.x == 0.0 && f.y == 0.0).map(|(_, f)| f.height);
     let Some((f, main)) = crate::native::frame(view).zip(main) else { return };
     let rect = format!("{},{},{},{}", f.x, main - f.y - f.height, f.width, f.height);
