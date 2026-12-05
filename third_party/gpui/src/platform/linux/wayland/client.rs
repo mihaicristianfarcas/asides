@@ -224,6 +224,11 @@ pub(crate) struct WaylandClientState {
     vertical_modifier: f32,
     horizontal_modifier: f32,
     scroll_event_received: bool,
+    /// The fingers' scrolling on a touchpad, by when (ms), its last 150 ms; when they left it,
+    /// and the time the axis events of this frame have (asides).
+    finger_scroll: Vec<(u32, Point<Pixels>)>,
+    fingers_lifted: Option<u32>,
+    axis_time: u32,
     enter_token: Option<()>,
     button_pressed: Option<MouseButton>,
     mouse_focused_window: Option<WaylandWindowStatePtr>,
@@ -597,6 +602,9 @@ impl WaylandClient {
             },
             capslock: Capslock { on: false },
             scroll_event_received: false,
+            finger_scroll: Vec::new(),
+            fingers_lifted: None,
+            axis_time: 0,
             axis_source: AxisSource::Wheel,
             mouse_location: None,
             continuous_scroll_delta: None,
@@ -1614,6 +1622,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 if state.mouse_focused_window.is_none() {
                     return;
                 }
+                if let (wl_pointer::ButtonState::Pressed, Some(window)) =
+                    (button_state, &state.mouse_focused_window)
+                {
+                    window.stop_fling();
+                }
                 match button_state {
                     wl_pointer::ButtonState::Pressed => {
                         if let Some(window) = state.keyboard_focused_window.clone() {
@@ -1693,13 +1706,17 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 state.axis_source = axis_source;
             }
             wl_pointer::Event::Axis {
+                time,
                 axis: WEnum::Value(axis),
                 value,
-                ..
             } => {
                 if state.axis_source == AxisSource::Wheel {
                     return;
                 }
+                if let Some(window) = &state.mouse_focused_window {
+                    window.stop_fling();
+                }
+                state.axis_time = time;
                 let axis = if state.modifiers.shift {
                     wl_pointer::Axis::HorizontalScroll
                 } else {
@@ -1711,10 +1728,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     _ => 1.0,
                 };
                 state.scroll_event_received = true;
+                // A touchpad's scrolling follows the fingers, as in GTK's apps (asides: GPUI's
+                // three times as far made it jump).
+                let modifier = if state.axis_source == AxisSource::Finger { 1.0 } else { 3.0 };
                 let scroll_delta = state
                     .continuous_scroll_delta
                     .get_or_insert(point(px(0.0), px(0.0)));
-                let modifier = 3.0;
                 match axis {
                     wl_pointer::Axis::VerticalScroll => {
                         scroll_delta.y += px(value as f32 * modifier * axis_modifier);
@@ -1730,6 +1749,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 discrete,
             } => {
                 state.scroll_event_received = true;
+                if let Some(window) = &state.mouse_focused_window {
+                    window.stop_fling();
+                }
                 let axis = if state.modifiers.shift {
                     wl_pointer::Axis::HorizontalScroll
                 } else {
@@ -1757,6 +1779,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 value120,
             } => {
                 state.scroll_event_received = true;
+                if let Some(window) = &state.mouse_focused_window {
+                    window.stop_fling();
+                }
                 let axis = if state.modifiers.shift {
                     wl_pointer::Axis::HorizontalScroll
                 } else {
@@ -1780,7 +1805,26 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     _ => unreachable!(),
                 }
             }
+            wl_pointer::Event::AxisStop { time, .. } => {
+                if state.axis_source == AxisSource::Finger {
+                    state.fingers_lifted = Some(time);
+                }
+            }
             wl_pointer::Event::Frame => {
+                let by_fingers =
+                    state.scroll_event_received && state.axis_source == AxisSource::Finger;
+                if let Some(scrolled) = state.continuous_scroll_delta.filter(|_| by_fingers) {
+                    let now = state.axis_time;
+                    state.finger_scroll.retain(|(time, _)| now.wrapping_sub(*time) <= 150);
+                    state.finger_scroll.push((now, scrolled));
+                }
+                // The fingers left the touchpad moving: it scrolls on, after this frame's.
+                let lifted = state.fingers_lifted.take();
+                let fling = lifted
+                    .and_then(|time| lift_velocity(&mut state.finger_scroll, time))
+                    .zip(state.mouse_focused_window.clone())
+                    .zip(state.mouse_location)
+                    .map(|((velocity, window), at)| (window, velocity, at, state.modifiers));
                 if state.scroll_event_received {
                     state.scroll_event_received = false;
                     let continuous = state.continuous_scroll_delta.take();
@@ -1808,6 +1852,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                         drop(state);
                         window.handle_input(input);
                     }
+                }
+                if let Some((window, velocity, at, modifiers)) = fling {
+                    window.fling(velocity, at, modifiers);
                 }
             }
             _ => {}
@@ -2156,4 +2203,24 @@ impl Dispatch<zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1, ()>
             _ => {}
         }
     }
+}
+
+/// How fast the fingers scrolled as they left the touchpad at `lifted` (ms), in pixels a second:
+/// over their last 100 ms, if they were still moving then (asides).
+fn lift_velocity(scrolled: &mut Vec<(u32, Point<Pixels>)>, lifted: u32) -> Option<Point<f32>> {
+    let recent: Vec<_> = scrolled
+        .drain(..)
+        .filter(|(time, _)| lifted.wrapping_sub(*time) <= 100)
+        .collect();
+    let (first, last) = (recent.first()?.0, recent.last()?.0);
+    // Held still before they left: no fling.
+    if recent.len() < 2 || last == first || lifted.wrapping_sub(last) > 50 {
+        return None;
+    }
+    let seconds = last.wrapping_sub(first) as f32 / 1000.0;
+    let moved = recent[1..]
+        .iter()
+        .fold((0.0, 0.0), |(x, y), (_, d)| (x + f32::from(d.x), y + f32::from(d.y)));
+    let velocity = point(moved.0 / seconds, moved.1 / seconds);
+    (velocity.x.hypot(velocity.y) > 100.0).then_some(velocity)
 }
