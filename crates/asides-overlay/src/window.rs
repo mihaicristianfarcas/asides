@@ -1648,9 +1648,13 @@ impl AsidesWindow {
 
 /// Hands a link to the app (the copy this window ships in), without bringing it forward.
 fn send_link(link: &Link) -> std::io::Result<()> {
-    // Development: a replay's window, run outside the app (with a home of its own), would start
-    // another asides (the one in /Applications), which takes the shortcuts and opens setup.
-    if std::env::var_os("ASIDES_WINDOW_REPLAY").is_some() {
+    // Development: a window replayed, captured or opened quietly, run outside the app (with a home
+    // of its own), would start another asides (the one in /Applications), which takes the
+    // shortcuts and opens setup.
+    if ["ASIDES_WINDOW_REPLAY", "ASIDES_WINDOW_CAPTURE", "ASIDES_WINDOW_QUIET"]
+        .iter()
+        .any(|v| std::env::var_os(v).is_some())
+    {
         return Ok(());
     }
     // Windows: the app beside this window takes it (a second copy hands it to the one running).
