@@ -243,6 +243,10 @@ use `asides mcp`'s `get_aside`.
   card's field with the `window` in hand.
 - `cx.open_window` with `show: true` shows before the first frame: open hidden. When nothing else
   holds the overlay's entity, the clock does.
+- A new window: macOS says it's visible about 40 ms after it shows, and only then does GPUI start its
+  display link, which first ticks up to 50 ms later. An animation started as it opens holds its
+  first frame meanwhile: the asides window's page faded in stayed a tenth of a second at 20%. What a
+  window opens on doesn't fade in (`entrance`).
 - A hidden window isn't drawn and shows its last frame when shown: `native::draw_now` draws first.
   Pop-ups fade showing old content: the overlay turns the animation off.
 - `RenderImage`s stay in the atlas until `Window::drop_image`: drop a freeze's once the next is drawn.
