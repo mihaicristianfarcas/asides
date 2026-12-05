@@ -250,22 +250,40 @@ const SHORTCUTS: [(&str, &str, &str); 2] = [
     ),
 ];
 
-/// How much each pin says, as setup and Pins offer it: its name, and what goes in it.
-const DETAILS: [(Detail, &str, &str); 4] = [
-    (Detail::Compact, "Compact", "A line each: what it's on, and what you typed or said."),
+/// How much each pin says, as setup and Pins offer it: its name, what goes in it (setup's rows),
+/// and that in a line short enough for the Pins page's row, beside its four choices, to stay one line
+/// tall (`choice_setting` keeps the row as tall as the longest).
+const DETAILS: [(Detail, &str, &str, &str); 4] = [
+    (
+        Detail::Compact,
+        "Compact",
+        "A line each: what it's on, and what you typed or said.",
+        "A line each: what it's on, and what you typed or said.",
+    ),
     (
         Detail::Standard,
         "Standard",
         "What it's on, its app and page, where it is (a CSS-like location in browsers), and what you typed or \
          said. The default.",
+        "Compact, with its app and page, and where it is.",
     ),
-    (Detail::Detailed, "Detailed", "Standard, with its position and size, and the text around it."),
-    (Detail::Forensic, "Forensic", "Detailed, with its colors, padding, and accessibility role and identifier."),
+    (
+        Detail::Detailed,
+        "Detailed",
+        "Standard, with its position and size, and the text around it.",
+        "Standard, with its position, size and the text around it.",
+    ),
+    (
+        Detail::Forensic,
+        "Forensic",
+        "Detailed, with its colors, padding, and accessibility role and identifier.",
+        "Detailed, with colors, padding, accessibility role and ID.",
+    ),
 ];
 
 /// `detail`'s name and what goes in it.
 fn detail_text(detail: Detail) -> (&'static str, &'static str) {
-    DETAILS.iter().find(|(d, ..)| *d == detail).map_or(("", ""), |&(_, name, what)| (name, what))
+    DETAILS.iter().find(|(d, ..)| *d == detail).map_or(("", ""), |&(_, name, what, _)| (name, what))
 }
 
 /// The frozen screen's keys, as the Keys page groups and names them (by their names in the
@@ -3596,7 +3614,7 @@ impl AsidesWindow {
         let chosen = self.config.annotation_detail;
         let choices = DETAILS
             .iter()
-            .map(|&(detail, name, what)| {
+            .map(|&(detail, name, what, _)| {
                 let pick = self.setter(cx, move |c, _: ()| c.annotation_detail = detail);
                 let id = SharedString::from(format!("setup-detail-{name}"));
                 let row = choice_row(id.clone(), t, "annotate", name, what, detail == chosen);
@@ -4633,11 +4651,11 @@ impl AsidesWindow {
                         ),
                         choice_setting(
                             "How much each pin says",
-                            DETAILS.map(|(.., what)| what),
+                            DETAILS.map(|(.., line)| line),
                             DETAILS.iter().position(|(d, ..)| *d == c.annotation_detail),
                             segmented(
                                 "detail",
-                                DETAILS.map(|(_, name, _)| name),
+                                DETAILS.map(|(_, name, ..)| name),
                                 DETAILS.iter().position(|(d, ..)| *d == c.annotation_detail),
                                 t,
                             )
