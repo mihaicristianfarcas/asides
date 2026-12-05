@@ -318,6 +318,6 @@ mod tests {
             "![Screenshot 1](images/1.png)\n\n**Measured** in pt:\n- Area 10 × 10 at (0, 0)\n\n### 1. button \"Pay\"\n\
              **Feedback:** Bigger\n\n![Screenshot 2](images/2.png)"
         );
-        assert_eq!(aside.record.title, "**Measured** in pt:");
+        assert_eq!(aside.record.title, "Measured in pt:");
     }
 }
