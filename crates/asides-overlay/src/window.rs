@@ -58,7 +58,8 @@ actions!(
         Minimize,
         CloseWindow,
         SaveAside,
-        FindAsides
+        FindAsides,
+        SearchHistory
     ]
 );
 
@@ -634,8 +635,8 @@ pub fn run() {
         // Stuck, it's only a window: the log says so, and it can be quit.
         native::watch_main_thread(None);
         // A Mac app's keys and menus: ⌘, opens the settings, ⌘1 to ⌘6 the sidebar's pages; ⌘Q
-        // quits asides (the menu bar's too), ⌘W closes the window. Tab and ⇧Tab go through what can
-        // be clicked.
+        // quits asides (the menu bar's too), ⌘W closes the window; ⌘F, or ⌘K as in a command
+        // palette, searches History. Tab and ⇧Tab go through what can be clicked.
         cx.bind_keys([
             KeyBinding::new("secondary-,", ShowSettings, None),
             KeyBinding::new("secondary-1", ShowHistory, None),
@@ -653,6 +654,7 @@ pub fn run() {
             KeyBinding::new("secondary-w", CloseWindow, None),
             KeyBinding::new("secondary-s", SaveAside, None),
             KeyBinding::new("secondary-f", FindAsides, None),
+            KeyBinding::new("secondary-k", SearchHistory, None),
         ]);
         cx.on_action(|_: &QuitAsides, cx| {
             let _ = send_link(&Link::Quit);
@@ -1078,10 +1080,10 @@ impl AsidesWindow {
         input
     }
 
-    /// ⌘F: History, its search field taking the keyboard, what's in it selected (unless keys are
-    /// being recorded: then it's the key).
-    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let (Some(_), Some(c)) = (self.recording, keys::parse("cmd+f").first()) {
+    /// ⌘F or ⌘K (`keys`): History, its search field taking the keyboard, what's in it selected
+    /// (unless keys are being recorded: then it's the key).
+    fn find(&mut self, keys: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(_), Some(c)) = (self.recording, keys::parse(keys).first()) {
             return self.record(&c.key, Mods { cmd: c.cmd, shift: c.shift, alt: c.alt, ctrl: c.ctrl }, cx);
         }
         self.go(Page::History, cx);
@@ -1864,7 +1866,8 @@ impl Render for AsidesWindow {
             .on_action(cx.listener(|this, _: &ShowHelp, _, cx| this.page_or_keys(Page::Help, "cmd+shift+/", cx)))
             .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.tab(false, window, cx)))
             .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| this.tab(true, window, cx)))
-            .on_action(cx.listener(|this, _: &FindAsides, window, cx| this.find(window, cx)))
+            .on_action(cx.listener(|this, _: &FindAsides, window, cx| this.find("cmd+f", window, cx)))
+            .on_action(cx.listener(|this, _: &SearchHistory, window, cx| this.find("cmd+k", window, cx)))
             .on_action(cx.listener(|this, _: &SaveAside, _, cx| {
                 if let Some(id) = this.editing.clone() {
                     this.save_draft(&id, cx);
@@ -3289,8 +3292,8 @@ impl AsidesWindow {
                     "This window, by keyboard",
                     format!(
                         "Tab and {s}Tab go through what can be clicked, Space or {r} presses it, and the arrows move \
-                         in lists and choices. {c}1 to {c}6 open History, Sessions and each setting, {c}F searches \
-                         History, {c}? this page.{menu}",
+                         in lists and choices. {c}1 to {c}6 open History, Sessions and each setting, {c}F or {c}K \
+                         searches History, {c}? this page.{menu}",
                         s = keys::SHIFT,
                         r = keys::RETURN,
                         c = keys::COMMAND,
