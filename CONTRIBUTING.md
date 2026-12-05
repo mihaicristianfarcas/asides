@@ -203,7 +203,7 @@ Run what your change touches, and say in the pull request what you tried.
   take the screenshots and the text; Terminal pastes the Markdown with their paths.
 - [ ] **Closing**: `Esc` (twice with something done) or × sends nothing; the previous app gets the
   keyboard back with no gray frame.
-- [ ] **asides window**: History actions; search (`⌘F`, `↓` to the list, `Esc` clears); Edit
+- [ ] **asides window**: History actions; search (`⌘F` and `⌘K`, `↓` to the list, `Esc` clears); Edit
   (lines, arrows, `⌘Z`, problems by line, `⌘S`, Discard); Sessions matches `asides sessions`;
   every setting writes `config.toml` and takes effect (a key already in use names its other
   action); Help's demonstrations play smoothly and loop, keys shown as set; light and dark.
