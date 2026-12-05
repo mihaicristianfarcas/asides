@@ -332,6 +332,9 @@ use `asides mcp`'s `get_aside`.
   screen's pixels where it lands: rows of text 56.83 points high came out 113 or 114 pixels (at 2×)
   by where they were scrolled to. History's rows have whole-point lines and are a whole number of
   pixels high (`pixels`), so each is as high as the next, and the room for those not drawn exact.
+- A struct the shaders read (`ContentMask` in every primitive) is laid out three times: Metal's
+  from the Rust types (cbindgen), WGSL's and HLSL's by hand, which must change with it (or Linux
+  and Windows read the wrong fields).
 - `truncate()` showed no ellipsis: GPUI kept a text layout measured without a width (patched,
   `PATCHES.md`). A toolbar's actions shrink only if their row lets them: `min_w_0`, and
   `Select::shrinks_to`.

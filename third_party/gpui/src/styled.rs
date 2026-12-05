@@ -654,6 +654,13 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Fades what scrolls inside this element toward its top and bottom edges, over these
+    /// lengths (asides). It needs the element to hide or scroll its overflow.
+    fn fade_y(mut self, top: crate::Pixels, bottom: crate::Pixels) -> Self {
+        self.style().fade = Some((top, bottom));
+        self
+    }
+
     /// Sets the grid columns of this element.
     fn grid_cols(mut self, cols: u16) -> Self {
         self.style().grid_cols = Some(cols);
