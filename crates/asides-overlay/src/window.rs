@@ -93,6 +93,17 @@ const BASICS_WIDTH: f32 = 860.0;
 /// Where to look when something doesn't work.
 const TROUBLESHOOTING: &str = "https://github.com/mihaicristianfarcas/asides/blob/main/guide/troubleshooting.md";
 
+/// The sidebar's rows, by their focus ids, in order.
+const NAV: [(&str, Page); 7] = [
+    ("nav-history", Page::History),
+    ("nav-sessions", Page::Sessions),
+    ("nav-general", Page::General),
+    ("nav-keys", Page::Keys),
+    ("nav-voice", Page::Voice),
+    ("nav-pins", Page::Pins),
+    ("nav-help", Page::Help),
+];
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     History,
@@ -1097,7 +1108,7 @@ impl AsidesWindow {
     fn command(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(page) = command.strip_prefix("show") {
             if let Some(page) = Page::named(page.trim()) {
-                self.go(page, cx);
+                self.go_with_keyboard(page, window, cx);
                 // In an open window, only a permission asides needs brings setup up.
                 if page == Page::Setup {
                     self.setup_go(SetupStep::Permissions, cx);
@@ -1340,16 +1351,25 @@ impl AsidesWindow {
             &[PromptButton::Ok("Delete".into()), PromptButton::Cancel("Cancel".into())],
             cx,
         );
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             if answer.await != Ok(0) {
                 return;
             }
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 match history::delete(&aside) {
                     Ok(()) => this.toast("Deleted"),
                     Err(err) => this.toast(format!("Could not delete it: {err}")),
                 }
                 this.reload();
+                // Its row had the keyboard (⌘⌫ from the list): the aside shown now's takes it, or
+                // it stayed on a row no longer drawn and the arrows started over from the top.
+                let row = this.focuses.get(format!("aside-{}", aside.id).as_str());
+                if row.is_some_and(|h| h.is_focused(window))
+                    && let Some(id) = this.selected.clone()
+                {
+                    let (handle, _) = this.focusable(format!("aside-{id}"), cx);
+                    window.focus(&handle);
+                }
                 cx.notify();
             });
         })
@@ -1456,12 +1476,24 @@ impl AsidesWindow {
     }
 
     /// ⌘1 to ⌘6, ⌘, and ⌘? go to a page, unless keys are being recorded: then they're the keys.
-    fn page_or_keys(&mut self, page: Page, keys: &str, cx: &mut Context<Self>) {
+    /// The keyboard goes with it, to the page's row in the sidebar: left on another row (or on the
+    /// page gone), its ring stayed there and the arrows went on from there.
+    fn page_or_keys(&mut self, page: Page, keys: &str, window: &mut Window, cx: &mut Context<Self>) {
         match (self.recording, keys::parse(keys).first()) {
             (Some(_), Some(c)) => {
                 self.record(&c.key, Mods { cmd: c.cmd, shift: c.shift, alt: c.alt, ctrl: c.ctrl }, cx)
             }
-            _ => self.go(page, cx),
+            _ => self.go_with_keyboard(page, window, cx),
+        }
+    }
+
+    /// `page`, and the keyboard on its row in the sidebar (a page that has one): from a key, a
+    /// button on another page or the app, as an arrow in the sidebar takes it.
+    fn go_with_keyboard(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(page, cx);
+        if let Some(&(id, _)) = NAV.iter().find(|&&(_, p)| p == page) {
+            let (handle, _) = self.focusable(id, cx);
+            window.focus(&handle);
         }
     }
 
@@ -1856,14 +1888,28 @@ impl Render for AsidesWindow {
         let surface = if self.page == Page::Setup { t.reading } else { t.background };
         let body = div()
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &ShowHistory, _, cx| this.page_or_keys(Page::History, "cmd+1", cx)))
-            .on_action(cx.listener(|this, _: &ShowSessions, _, cx| this.page_or_keys(Page::Sessions, "cmd+2", cx)))
-            .on_action(cx.listener(|this, _: &ShowSettings, _, cx| this.page_or_keys(Page::General, "cmd+comma", cx)))
-            .on_action(cx.listener(|this, _: &ShowGeneral, _, cx| this.page_or_keys(Page::General, "cmd+3", cx)))
-            .on_action(cx.listener(|this, _: &ShowKeys, _, cx| this.page_or_keys(Page::Keys, "cmd+4", cx)))
-            .on_action(cx.listener(|this, _: &ShowVoice, _, cx| this.page_or_keys(Page::Voice, "cmd+5", cx)))
-            .on_action(cx.listener(|this, _: &ShowPins, _, cx| this.page_or_keys(Page::Pins, "cmd+6", cx)))
-            .on_action(cx.listener(|this, _: &ShowHelp, _, cx| this.page_or_keys(Page::Help, "cmd+shift+/", cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowHistory, window, cx| this.page_or_keys(Page::History, "cmd+1", window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowSessions, window, cx| {
+                    this.page_or_keys(Page::Sessions, "cmd+2", window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &ShowSettings, window, cx| {
+                this.page_or_keys(Page::General, "cmd+comma", window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &ShowGeneral, window, cx| this.page_or_keys(Page::General, "cmd+3", window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowKeys, window, cx| this.page_or_keys(Page::Keys, "cmd+4", window, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowVoice, window, cx| this.page_or_keys(Page::Voice, "cmd+5", window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowPins, window, cx| this.page_or_keys(Page::Pins, "cmd+6", window, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowHelp, window, cx| this.page_or_keys(Page::Help, "cmd+shift+/", window, cx)),
+            )
             .on_action(cx.listener(|this, _: &FocusNext, window, cx| this.tab(false, window, cx)))
             .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| this.tab(true, window, cx)))
             .on_action(cx.listener(|this, _: &FindAsides, window, cx| this.find("cmd+f", window, cx)))
@@ -1963,15 +2009,7 @@ impl AsidesWindow {
         let current = self.page;
         // One stop for Tab, the page shown (What's new isn't there: History); the arrows go up and
         // down the pages, each shown as they come to it.
-        let pages = [
-            ("nav-history", Page::History),
-            ("nav-sessions", Page::Sessions),
-            ("nav-general", Page::General),
-            ("nav-keys", Page::Keys),
-            ("nav-voice", Page::Voice),
-            ("nav-pins", Page::Pins),
-            ("nav-help", Page::Help),
-        ];
+        let pages = NAV;
         let focus: HashMap<&str, (gpui::FocusHandle, bool)> =
             pages.iter().map(|&(id, _)| (id, self.focusable(id, cx))).collect();
         let handles: Vec<gpui::FocusHandle> = pages.iter().map(|(id, _)| focus[id].0.clone()).collect();
@@ -2185,7 +2223,7 @@ impl AsidesWindow {
             let shortcut = pretty_shortcut(&self.config.shortcuts.asides);
             let how = button("history-help", "How to Use asides", t)
                 .icon("help")
-                .on_click(cx.listener(|this, _, _, cx| this.go(Page::Help, cx)));
+                .on_click(cx.listener(|this, _, window, cx| this.go_with_keyboard(Page::Help, window, cx)));
             return empty_with_action(
                 t,
                 tile(t, "clock").into_any_element(),
@@ -3168,7 +3206,7 @@ impl AsidesWindow {
                     "History",
                     Some(&format!("{kept}: search it, send it again, to another session, copy it, or edit it.")),
                     button("help-history", "Open History", t)
-                        .on_click(cx.listener(|this, _, _, cx| this.go(Page::History, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.go_with_keyboard(Page::History, window, cx))),
                     t,
                 ),
                 setting(
