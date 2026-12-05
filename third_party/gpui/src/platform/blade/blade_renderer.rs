@@ -3,7 +3,8 @@
 
 use super::{BladeAtlas, BladeContext};
 use crate::{
-    Background, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, Path, Point, PolychromeSprite,
+    Background, Bounds, DevicePixels, EdgeFade, GpuSpecs, MonochromeSprite, Path, Point,
+    PolychromeSprite,
     PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size, Underline,
 };
 use blade_graphics as gpu;
@@ -120,6 +121,8 @@ struct PathRasterizationVertex {
     st_position: Point<f32>,
     color: Background,
     bounds: Bounds<ScaledPixels>,
+    /// The path's fade, in a scroll area fading toward its edges (asides).
+    fade: EdgeFade<ScaledPixels>,
 }
 
 struct BladePipelines {
@@ -607,6 +610,7 @@ impl BladeRenderer {
                     st_position: v.st_position,
                     color: path.color,
                     bounds: path.clipped_bounds(),
+                    fade: path.content_mask.fade,
                 }));
             }
             let vertex_buf = unsafe { self.instance_belt.alloc_typed(&vertices, &self.gpu) };

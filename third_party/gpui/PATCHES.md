@@ -47,6 +47,10 @@ depends on 0.2.2's internals).
   is the platform's text system outside any app (CoreText, DirectWrite or cosmic-text): the
   overlay's test of R's cost times shaping its labels (an app is made only on the main thread, a
   test runs on another).
+- A scroll area can fade what's in it toward its top and bottom edges (`Styled::fade_y`, the
+  mask's `EdgeFade`): every primitive drawn under the mask fades in the shaders (`edge_fade` in
+  Metal, WGSL and HLSL), so it fades on glass, where a gradient drawn over it would tint the glass.
+  A mask without a fade keeps the one it's in. Surfaces (video) don't fade.
 - `DispatchEventResult` is public: `Window::dispatch_event` returns it (0.2.2's private type).
 - Truncated text (`truncate()`) is cut, with its ellipsis (`elements/text.rs`): a layout measured
   without a width (a size it would like) was kept and answered every later measure, so the text ran

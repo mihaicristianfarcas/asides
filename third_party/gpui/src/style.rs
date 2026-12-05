@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::{
-    AbsoluteLength, App, Background, BackgroundTag, BorderStyle, Bounds, ContentMask, Corners,
+    AbsoluteLength, App, Background, BackgroundTag, BorderStyle, Bounds, ContentMask, Corners, EdgeFade,
     CornersRefinement, CursorStyle, DefiniteLength, DevicePixels, Edges, EdgesRefinement, Font,
     FontFallbacks, FontFeatures, FontStyle, FontWeight, GridLocation, Hsla, Length, Pixels, Point,
     PointRefinement, Rgba, SharedString, Size, SizeRefinement, Styled, TextRun, Window, black, phi,
@@ -259,6 +259,10 @@ pub struct Style {
 
     /// The opacity of this element
     pub opacity: Option<f32>,
+
+    /// How far what scrolls inside this element fades toward its top and bottom edges, if it
+    /// hides its overflow (asides).
+    pub fade: Option<(Pixels, Pixels)>,
 
     /// The grid columns of this element
     /// Equivalent to the Tailwind `grid-cols-<number>`
@@ -594,8 +598,16 @@ impl Style {
                     // both hidden
                     (false, false) => Bounds::from_corners(min, max),
                 };
+                let fade = self
+                    .fade
+                    .map_or_else(EdgeFade::default, |(top, bottom)| EdgeFade {
+                        top: min.y,
+                        top_length: top,
+                        bottom: max.y,
+                        bottom_length: bottom,
+                    });
 
-                Some(ContentMask { bounds })
+                Some(ContentMask { bounds, fade })
             }
         }
     }
@@ -686,29 +698,23 @@ impl Style {
                 self.border_style,
             );
 
-            window.with_content_mask(Some(ContentMask { bounds: top_bounds }), |window| {
+            window.with_content_mask(Some(ContentMask::new(top_bounds)), |window| {
                 window.paint_quad(quad.clone());
             });
             window.with_content_mask(
-                Some(ContentMask {
-                    bounds: right_bounds,
-                }),
+                Some(ContentMask::new(right_bounds)),
                 |window| {
                     window.paint_quad(quad.clone());
                 },
             );
             window.with_content_mask(
-                Some(ContentMask {
-                    bounds: bottom_bounds,
-                }),
+                Some(ContentMask::new(bottom_bounds)),
                 |window| {
                     window.paint_quad(quad.clone());
                 },
             );
             window.with_content_mask(
-                Some(ContentMask {
-                    bounds: left_bounds,
-                }),
+                Some(ContentMask::new(left_bounds)),
                 |window| {
                     window.paint_quad(quad);
                 },
@@ -769,6 +775,7 @@ impl Default for Style {
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,
+            fade: None,
             grid_rows: None,
             grid_cols: None,
             grid_location: None,

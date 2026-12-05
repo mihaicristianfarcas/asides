@@ -33,10 +33,10 @@ use asides_core::update::{self, Block, Notes, Phase, Span, Step};
 use chrono::{Local, TimeZone};
 use futures::StreamExt;
 use gpui::{
-    AnyElement, App, AppContext, Application, Bounds, Context, CursorStyle, Entity, FocusHandle, Focusable, FontWeight,
-    Hsla, ImageSource, KeyBinding, KeyDownEvent, Menu, MenuItem, MouseButton, PathPromptOptions, PromptButton,
-    PromptLevel, Render, ResizeEdge, ScrollHandle, SharedString, TitlebarOptions, Window, WindowBounds,
-    WindowControlArea, WindowOptions, actions, div, img, point, prelude::*, px, size,
+    AnyElement, App, AppContext, Application, Bounds, Context, CursorStyle, Div, Entity, FocusHandle, Focusable,
+    FontWeight, Hsla, ImageSource, KeyBinding, KeyDownEvent, Menu, MenuItem, MouseButton, PathPromptOptions,
+    PromptButton, PromptLevel, Render, ResizeEdge, ScrollHandle, SharedString, Stateful, TitlebarOptions, Window,
+    WindowBounds, WindowControlArea, WindowOptions, actions, div, img, point, prelude::*, px, size,
 };
 
 actions!(
@@ -4675,8 +4675,15 @@ fn page(id: &'static str, scroll: &ScrollHandle, t: Theme, content: impl IntoEle
         .into_any_element()
 }
 
+/// What scrolls fades toward an edge with more beyond it: in as it leaves the edge, as far as it
+/// scrolled from it, up to this (points).
+const EDGE_FADE: f32 = 20.;
+
 /// A scroll area, filling what's left, with its bar beside it.
-fn scrolled(area: impl IntoElement, bar: SharedString, scroll: &ScrollHandle, t: Theme) -> impl IntoElement {
+fn scrolled(area: Stateful<Div>, bar: SharedString, scroll: &ScrollHandle, t: Theme) -> impl IntoElement {
+    let scrolled = -f32::from(scroll.offset().y);
+    let left = f32::from(scroll.max_offset().height) - scrolled;
+    let area = area.fade_y(px(scrolled.clamp(0., EDGE_FADE)), px(left.clamp(0., EDGE_FADE)));
     div().flex_1().min_h_0().relative().child(area).child(scrollbar(bar, scroll, t))
 }
 
