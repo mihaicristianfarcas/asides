@@ -177,6 +177,9 @@ use `asides mcp`'s `get_aside`.
   here-string of its output. `codesign -dv` lists no `Authority=` lines: `-dvv` does.
 - `pgrep -f "<text>"` also matches the shell whose wait loop contains the text.
 - `launchctl setenv` reaches every app launched afterwards: `launchctl unsetenv` when done.
+- The asides window run by hand, outside the app's bundle, hands its links (`asides://`) to
+  `open -b`, which starts the /Applications copy: two copies then take the shortcuts. Replayed,
+  captured or quiet (`ASIDES_WINDOW_QUIET`), it sends none.
 - `dirijor new` ignores `--help` and creates a session: read its source (or `dirijor session run
   --help`) before trying commands.
 - The agent CLIs write into your home on first run (Copilot unpacks 170 MB): install them with
@@ -243,6 +246,10 @@ use `asides mcp`'s `get_aside`.
   card's field with the `window` in hand.
 - `cx.open_window` with `show: true` shows before the first frame: open hidden. When nothing else
   holds the overlay's entity, the clock does.
+- A new window: macOS says it's visible about 40 ms after it shows, and only then does GPUI start its
+  display link, which first ticks up to 50 ms later. An animation started as it opens holds its
+  first frame meanwhile: the asides window's page faded in stayed a tenth of a second at 20%. What a
+  window opens on doesn't fade in (`entrance`).
 - A hidden window isn't drawn and shows its last frame when shown: `native::draw_now` draws first.
   Pop-ups fade showing old content: the overlay turns the animation off.
 - `RenderImage`s stay in the atlas until `Window::drop_image`: drop a freeze's once the next is drawn.
@@ -324,6 +331,17 @@ use `asides mcp`'s `get_aside`.
   of a blurred window shows gray behind it: capture its rect (`-R`). GPUI's material, `selection`,
   doesn't blur once linked with the macOS 26 SDK (releases had 15.5): what's behind showed sharp in
   local builds. `native::blur` sets `underWindowBackground`, as helio does.
+- GPUI lays out every element of a window each frame, scrolled out of view or not, and a scroll
+  draws the whole window again: 218 History rows took 10 ms of each frame (120 Hz leaves 8.3), and
+  either pane stuttered. The list draws only the rows near what shows, the rest kept as room of
+  their height (`history`). Time a frame on many asides with a window replay's `scroll` steps.
+- GPUI's line height is 1.618 times the text's size, unrounded, and each edge is rounded to the
+  screen's pixels where it lands: rows of text 56.83 points high came out 113 or 114 pixels (at 2×)
+  by where they were scrolled to. History's rows have whole-point lines and are a whole number of
+  pixels high (`pixels`), so each is as high as the next, and the room for those not drawn exact.
+- A struct the shaders read (`ContentMask` in every primitive) is laid out three times: Metal's
+  from the Rust types (cbindgen), WGSL's and HLSL's by hand, which must change with it (or Linux
+  and Windows read the wrong fields).
 - `truncate()` showed no ellipsis: GPUI kept a text layout measured without a width (patched,
   `PATCHES.md`). A toolbar's actions shrink only if their row lets them: `min_w_0`, and
   `Select::shrinks_to`.
@@ -557,6 +575,8 @@ use `asides mcp`'s `get_aside`.
   reached asides. `xprop -root _NET_ACTIVE_WINDOW` says what Mutter thinks (`native::Mutter`).
 - GNOME starts the apps that open at login before its AppIndicator extension: the status item
   waits for a StatusNotifierWatcher (ksni's `assume_sni_available`), or there was none until restart.
+- Mutter's RemoteDesktop sends no `axis_stop` for `NotifyPointerAxis`'s finish flag (GNOME 46, seen
+  with `wev`): a test can scroll as two fingers do but not lift them, so a fling can't start there.
 - A ScreenCast portal restore token works once: each `Start` answers with the next one, kept
   (`screencast.rs`). A test session needs `dbus-update-activation-environment` for the portals, and
   headless GNOME's monitor is `Meta-0` for Mutter's RemoteDesktop.

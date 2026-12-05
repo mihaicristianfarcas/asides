@@ -1,6 +1,7 @@
 use super::metal_atlas::MetalAtlas;
 use crate::{
-    AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, MonochromeSprite, PaintSurface,
+    AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, EdgeFade, MonochromeSprite,
+    PaintSurface,
     Path, Point, PolychromeSprite, PrimitiveBatch, Quad, ScaledPixels, Scene, Shadow, Size,
     Surface, Underline, point, size,
 };
@@ -128,6 +129,8 @@ pub struct PathRasterizationVertex {
     pub st_position: Point<f32>,
     pub color: Background,
     pub bounds: Bounds<ScaledPixels>,
+    /// The path's fade, in a scroll area fading toward its edges (asides).
+    pub fade: EdgeFade<ScaledPixels>,
 }
 
 impl MetalRenderer {
@@ -602,6 +605,7 @@ impl MetalRenderer {
                 st_position: v.st_position,
                 color: path.color,
                 bounds: path.bounds.intersect(&path.content_mask.bounds),
+                fade: path.content_mask.fade,
             }));
         }
         let vertices_bytes_len = mem::size_of_val(vertices.as_slice());

@@ -311,6 +311,7 @@ pub fn title_of(message: &str) -> String {
         .unwrap_or("Screenshot")
         .trim_start_matches(['#', '-', ' ']);
     let line = line.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.').trim();
+    let line = plain(line);
     // Without the pins' numbers (`this [1],` reads `this,`).
     let mut words: Vec<String> = Vec::new();
     for word in line.split_whitespace() {
@@ -329,9 +330,17 @@ pub fn title_of(message: &str) -> String {
     if words.chars().count() <= 80 { words } else { format!("{}…", words.chars().take(79).collect::<String>()) }
 }
 
+/// A title as plain text, without the bold of asides' own markdown (`**Measured** in pt`, `1.
+/// **button "Pay"**: …`): History, `asides history` and the agents' list showed its asterisks.
+fn plain(title: &str) -> String {
+    title.replace("**", "")
+}
+
 /// Reads the aside in `dir`.
 pub fn read(dir: &Path) -> Option<Aside> {
-    let record: Record = serde_json::from_str(&fs::read_to_string(dir.join(RECORD_FILE)).ok()?).ok()?;
+    let mut record: Record = serde_json::from_str(&fs::read_to_string(dir.join(RECORD_FILE)).ok()?).ok()?;
+    // Titles kept by 2.1.1 and before may have it.
+    record.title = plain(&record.title);
     let id = dir.file_name()?.to_string_lossy().into_owned();
     Some(Aside { id, dir: dir.to_path_buf(), record })
 }
@@ -528,5 +537,24 @@ mod tests {
         assert_eq!(title_of(""), "Screenshot");
         assert_eq!(title_of(&"word ".repeat(40)).chars().count(), 80);
         assert_eq!(title_of("[1] This [2] and this [3]."), "This and this.");
+    }
+
+    #[test]
+    fn titles_are_plain_text() {
+        assert_eq!(
+            title_of("![Screenshot 1](images/1.png)\n\n**Measured** in pt (screen: Built-in Retina Display)"),
+            "Measured in pt (screen: Built-in Retina Display)"
+        );
+        assert_eq!(title_of("1. **button \"Save changes\"**: Line it up."), "button \"Save changes\": Line it up.");
+        assert_eq!(title_of("**Clip:** 9 frames"), "Clip: 9 frames");
+
+        // A title kept with its asterisks reads without them.
+        let tmp = tempfile::tempdir().unwrap();
+        let at = Local.with_ymd_and_hms(2026, 10, 18, 22, 15, 30).unwrap();
+        let aside = create(tmp.path(), at, "Too low.", &[], Vec::new(), None).unwrap();
+        let mut record = aside.record.clone();
+        record.title = "**Measured** in pt:".into();
+        write_record(&aside.dir, &record).unwrap();
+        assert_eq!(read(&aside.dir).unwrap().record.title, "Measured in pt:");
     }
 }

@@ -44,6 +44,20 @@ struct GradientColor {
 };
 GradientColor prepare_fill_color(uint tag, uint color_space, Hsla solid, Hsla color0, Hsla color1);
 
+// How much of a fragment at `y` (device pixels) shows in a scroll area fading toward its edges
+// (asides): none at an edge, all a fade's length in, eased between.
+float edge_fade(float y, EdgeFade_ScaledPixels fade) {
+
+  float alpha = 1.0;
+  if (fade.top_length > 0.0) {
+    alpha *= smoothstep(0.0, 1.0, (y - fade.top) / fade.top_length);
+  }
+  if (fade.bottom_length > 0.0) {
+    alpha *= smoothstep(0.0, 1.0, (fade.bottom - y) / fade.bottom_length);
+  }
+  return alpha;
+}
+
 struct QuadVertexOutput {
   uint quad_id [[flat]];
   float4 position [[position]];
@@ -97,10 +111,18 @@ vertex QuadVertexOutput quad_vertex(uint unit_vertex_id [[vertex_id]],
       {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
 }
 
+float4 quad_color(QuadFragmentInput input, Quad quad);
+
 fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
                               constant Quad *quads
                               [[buffer(QuadInputIndex_Quads)]]) {
   Quad quad = quads[input.quad_id];
+  float4 color = quad_color(input, quad);
+  color.a *= edge_fade(input.position.y, quad.content_mask.fade);
+  return color;
+}
+
+float4 quad_color(QuadFragmentInput input, Quad quad) {
   float4 background_color = fill_color(quad.background, input.position.xy, quad.bounds,
     input.background_solid, input.background_color0, input.background_color1);
 
@@ -538,6 +560,7 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
     }
   }
 
+  alpha *= edge_fade(input.position.y, shadow.content_mask.fade);
   return input.color * float4(1., 1., 1., alpha);
 }
 
@@ -581,6 +604,7 @@ fragment float4 underline_fragment(UnderlineFragmentInput input [[stage_in]],
   const float WAVE_HEIGHT_RATIO = 0.8;
 
   Underline underline = underlines[input.underline_id];
+  float fade = edge_fade(input.position.y, underline.content_mask.fade);
   if (underline.wavy) {
     float half_thickness = underline.thickness * 0.5;
     float2 origin =
@@ -599,9 +623,9 @@ fragment float4 underline_fragment(UnderlineFragmentInput input [[stage_in]],
     float distance_from_bottom_border = distance_in_pixels + half_thickness;
     float alpha = saturate(
         0.5 - max(-distance_from_bottom_border, distance_from_top_border));
-    return input.color * float4(1., 1., 1., alpha);
+    return input.color * float4(1., 1., 1., alpha * fade);
   } else {
-    return input.color;
+    return input.color * float4(1., 1., 1., fade);
   }
 }
 
@@ -610,6 +634,7 @@ struct MonochromeSpriteVertexOutput {
   float2 tile_position;
   float4 color [[flat]];
   float4 clip_distance;
+  uint sprite_id [[flat]];
 };
 
 struct MonochromeSpriteFragmentInput {
@@ -617,6 +642,7 @@ struct MonochromeSpriteFragmentInput {
   float2 tile_position;
   float4 color [[flat]];
   float4 clip_distance;
+  uint sprite_id [[flat]];
 };
 
 vertex MonochromeSpriteVertexOutput monochrome_sprite_vertex(
@@ -639,7 +665,8 @@ vertex MonochromeSpriteVertexOutput monochrome_sprite_vertex(
       device_position,
       tile_position,
       color,
-      {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
+      {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w},
+      sprite_id};
 }
 
 fragment float4 monochrome_sprite_fragment(
@@ -655,7 +682,8 @@ fragment float4 monochrome_sprite_fragment(
   float4 sample =
       atlas_texture.sample(atlas_texture_sampler, input.tile_position);
   float4 color = input.color;
-  color.a *= sample.a;
+  color.a *= sample.a *
+             edge_fade(input.position.y, sprites[input.sprite_id].content_mask.fade);
   return color;
 }
 
@@ -714,7 +742,8 @@ fragment float4 polychrome_sprite_fragment(
     color.g = grayscale;
     color.b = grayscale;
   }
-  color.a *= sprite.opacity * saturate(0.5 - distance);
+  color.a *= sprite.opacity * saturate(0.5 - distance) *
+             edge_fade(input.position.y, sprite.content_mask.fade);
   return color;
 }
 
@@ -795,6 +824,7 @@ fragment float4 path_rasterization_fragment(
     gradient_color.color0,
     gradient_color.color1
   );
+  alpha *= edge_fade(input.position.y, v.fade);
   return float4(color.rgb * color.a * alpha, alpha * color.a);
 }
 
