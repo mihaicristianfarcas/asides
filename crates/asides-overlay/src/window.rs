@@ -4543,7 +4543,8 @@ impl AsidesWindow {
 
     fn pins(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = self.theme;
-        let color = self.field("color", self.config.measure.color.clone(), "#FF2D55", 92., window, cx);
+        let color =
+            self.field("color", self.config.measure.color.clone(), "#FF2D55", controls::Metrics::STEPPER, window, cx);
         let c = &self.config;
         let picked =
             COLORS.iter().position(|rgb| color_hex(&format!("{rgb:06x}")).as_deref() == Some(c.measure.color.as_str()));
