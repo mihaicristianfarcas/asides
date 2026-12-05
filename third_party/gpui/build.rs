@@ -125,6 +125,7 @@ mod macos {
             "PointF".into(),
             "Hsla".into(),
             "ContentMask".into(),
+            "EdgeFade".into(),
             "Uniforms".into(),
             "AtlasTile".into(),
             "PathRasterizationInputIndex".into(),

@@ -423,6 +423,7 @@ impl DirectXRenderer {
                 st_position: v.st_position,
                 color: path.color,
                 bounds: path.clipped_bounds(),
+                fade: path.content_mask.fade,
             }));
         }
 
@@ -986,6 +987,8 @@ struct PathRasterizationSprite {
     st_position: Point<f32>,
     color: Background,
     bounds: Bounds<ScaledPixels>,
+    /// The path's fade, in a scroll area fading toward its edges (asides).
+    fade: EdgeFade<ScaledPixels>,
 }
 
 #[derive(Clone, Copy)]

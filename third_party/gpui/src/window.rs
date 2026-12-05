@@ -1286,6 +1286,35 @@ pub struct DispatchEventResult {
 pub struct ContentMask<P: Clone + Debug + Default + PartialEq> {
     /// The bounds
     pub bounds: Bounds<P>,
+    /// How content fades toward a scroll area's edges, if it does (asides).
+    pub fade: EdgeFade<P>,
+}
+
+impl<P: Clone + Debug + Default + PartialEq> ContentMask<P> {
+    /// A mask of these bounds, fading nothing.
+    pub fn new(bounds: Bounds<P>) -> Self {
+        ContentMask {
+            bounds,
+            fade: EdgeFade::default(),
+        }
+    }
+}
+
+/// Content fading out toward the top and bottom edges of a scroll area (asides): transparent at
+/// `top`, opaque from `top_length` below it, and opaque down to `bottom_length` above `bottom`,
+/// transparent at it. A length of zero fades nothing there. Every primitive drawn inside it
+/// fades in the shaders, so it fades on glass too, which a gradient drawn over it couldn't.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct EdgeFade<P: Clone + Debug + Default + PartialEq> {
+    /// Where the fade at the top is transparent.
+    pub top: P,
+    /// How far down it fades.
+    pub top_length: P,
+    /// Where the fade at the bottom is transparent.
+    pub bottom: P,
+    /// How far up it fades.
+    pub bottom_length: P,
 }
 
 impl ContentMask<Pixels> {
@@ -1293,13 +1322,25 @@ impl ContentMask<Pixels> {
     pub fn scale(&self, factor: f32) -> ContentMask<ScaledPixels> {
         ContentMask {
             bounds: self.bounds.scale(factor),
+            fade: EdgeFade {
+                top: self.fade.top.scale(factor),
+                top_length: self.fade.top_length.scale(factor),
+                bottom: self.fade.bottom.scale(factor),
+                bottom_length: self.fade.bottom_length.scale(factor),
+            },
         }
     }
 
-    /// Intersect the content mask with the given content mask.
+    /// Intersect the content mask with the given content mask. A mask without a fade keeps the
+    /// other's: what's inside a fading scroll area fades with it.
     pub fn intersect(&self, other: &Self) -> Self {
         let bounds = self.bounds.intersect(&other.bounds);
-        ContentMask { bounds }
+        let fade = if self.fade == EdgeFade::default() {
+            other.fade
+        } else {
+            self.fade
+        };
+        ContentMask { bounds, fade }
     }
 }
 
@@ -2563,11 +2604,11 @@ impl Window {
         self.content_mask_stack
             .last()
             .cloned()
-            .unwrap_or_else(|| ContentMask {
-                bounds: Bounds {
+            .unwrap_or_else(|| {
+                ContentMask::new(Bounds {
                     origin: Point::default(),
                     size: self.viewport_size,
-                },
+                })
             })
     }
 

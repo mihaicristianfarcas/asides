@@ -1006,7 +1006,7 @@ impl Element for TextElement {
         let line_height = metrics.line_height;
         let (scroll, followed) = (prepaint.scroll, prepaint.followed);
         let layout = prepaint.layout.take();
-        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+        window.with_content_mask(Some(gpui::ContentMask::new(bounds)), |window| {
             for quad in prepaint.selection.drain(..) {
                 window.paint_quad(quad);
             }
