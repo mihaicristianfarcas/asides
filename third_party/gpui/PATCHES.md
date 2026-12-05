@@ -18,11 +18,16 @@ depends on 0.2.2's internals).
   (`wants_input_method`): every key went there and came back only if it wasn't taken, so where
   nothing takes text (a frozen screen's tools), a slow, restarted or silent IBus lost them.
 
-## Wayland (`src/platform/linux/wayland/window.rs`)
+## Wayland (`src/platform/linux/wayland/`)
 
 - A compositor without xdg-decoration (Mutter) leaves the frame to the window: `request_decorations`
   says so (asked for `Server`, the window went without a frame and `window_decorations` said
   `Server`).
+- A touchpad's scrolling follows the fingers (`client.rs`): 0.2.2 scrolled three times as far as
+  they moved, which GTK's apps don't. As they leave it moving (`axis_stop`), it scrolls on, slowing
+  as GTK's does (`window.rs`, `Fling`: the speed falls by e^-4 a second), a step at each frame
+  callback, until a scroll, a wheel or a click stops it: on Wayland momentum is each app's to do,
+  and 0.2.2 stopped dead. Upstream has neither (zed `main`, December 2026).
 
 ## macOS (`src/platform/mac/`)
 
