@@ -490,6 +490,11 @@ impl Layout {
 
 pub struct AsidesWindow {
     page: Page,
+    /// The page and the aside the window opened on come in with it; what's picked after fades in
+    /// (`entrance`).
+    entrances: [Entrance; 2],
+    /// Whether the window has drawn: a page or an aside not shown then wasn't what it opened on.
+    drawn: bool,
     asides: Vec<Aside>,
     selected: Option<String>,
     /// Where History sends to: the session typed into last until another is picked, or a new one.
@@ -568,6 +573,25 @@ pub struct AsidesWindow {
     demos_due: Option<Instant>,
     /// Help's pill to try.
     try_pill: help::TryPill,
+}
+
+/// Where something fades in as it's picked (`AsidesWindow::entrance`).
+#[derive(Clone, Copy)]
+enum Place {
+    Page,
+    Aside,
+}
+
+/// Whether what shows in a `Place` is what the window opened on.
+#[derive(Default)]
+enum Entrance {
+    /// The window hasn't drawn yet.
+    #[default]
+    Opening,
+    /// What it opened on, showing since.
+    Opened(gpui::ElementId),
+    /// Something else was picked since.
+    Picked,
 }
 
 /// Development (`ASIDES_WINDOW_QUIET`): the window opens without taking the keyboard, for captures
@@ -926,6 +950,8 @@ impl AsidesWindow {
             edit_at_first: std::env::var("ASIDES_WINDOW_FOCUS").is_ok_and(|f| f == "edit"),
             setup: SetupStep::Welcome,
             asked: Vec::new(),
+            entrances: Default::default(),
+            drawn: false,
             demos_since: Instant::now(),
             demos_from: HashMap::new(),
             demos_moving: false,
@@ -1799,7 +1825,8 @@ impl Render for AsidesWindow {
         // slides to it.
         let step = if self.page == Page::Setup { self.setup.name() } else { "" };
         let shown = gpui::ElementId::Name(format!("page-{}-{step}", self.page as usize).into());
-        let content = fade_in(div().size_full().flex().flex_col().child(content), shown, 0.);
+        let content = self.entrance(Place::Page, shown, div().size_full().flex().flex_col().child(content));
+        self.drawn = true;
         let sidebar = (self.page != Page::Setup).then(|| self.sidebar(cx));
         let sidebar_divider = sidebar.is_some().then(|| self.divider(Divider::Sidebar, self.sidebar_width(), cx));
         let surface = if self.page == Page::Setup { t.reading } else { t.background };
@@ -2696,46 +2723,68 @@ impl AsidesWindow {
         let leading = self.mode_switch(aside, false, unsaved, cx);
         // What the aside says fades in as it's picked; the strip of actions above it stays.
         let shown = gpui::ElementId::Name(format!("aside-{}", aside.id).into());
+        let reading = div().flex_1().min_h_0().flex().flex_col().child(scrolled(
+            div().id("aside").size_full().overflow_y_scroll().track_scroll(&self.aside_scroll).child(
+                div().w_full().flex().justify_center().px(px(28.)).pb(px(32.)).child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .max_w(px(Metrics::FORM + 60.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.))
+                                .child(
+                                    div()
+                                        .text_size(px(Type::DISPLAY))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(aside.created().format("%A %-d %B, %H:%M").to_string()),
+                                )
+                                .children(deliveries),
+                        )
+                        .children(body),
+                ),
+            ),
+            "aside-bar".into(),
+            &self.aside_scroll,
+            t,
+        ));
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(toolbar_row(Some(leading), actions))
-            .child(fade_in(
-                div().flex_1().min_h_0().flex().flex_col().child(scrolled(
-                    div().id("aside").size_full().overflow_y_scroll().track_scroll(&self.aside_scroll).child(
-                        div().w_full().flex().justify_center().px(px(28.)).pb(px(32.)).child(
-                            div()
-                                .w_full()
-                                .min_w_0()
-                                .max_w(px(Metrics::FORM + 60.))
-                                .flex()
-                                .flex_col()
-                                .gap(px(16.))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(3.))
-                                        .child(
-                                            div()
-                                                .text_size(px(Type::DISPLAY))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(aside.created().format("%A %-d %B, %H:%M").to_string()),
-                                        )
-                                        .children(deliveries),
-                                )
-                                .children(body),
-                        ),
-                    ),
-                    "aside-bar".into(),
-                    &self.aside_scroll,
-                    t,
-                )),
-                shown,
-                0.,
-            ))
+            .child(self.entrance(Place::Aside, shown, reading))
             .into_any_element()
+    }
+
+    /// `element`, shown as `id`, fading in as it's picked; at once if the window opened on it, the
+    /// window coming in being its entrance. Faded in as the window opened, its first frame stayed on
+    /// screen half drawn for a tenth of a second: macOS says a new window is visible 40 ms after it
+    /// shows, and only then does GPUI start its display link, which first ticks 50 ms later.
+    fn entrance<E: IntoElement + Styled + 'static>(
+        &mut self,
+        place: Place,
+        id: gpui::ElementId,
+        element: E,
+    ) -> AnyElement {
+        let entrance = &mut self.entrances[place as usize];
+        let opened = match &*entrance {
+            Entrance::Opening => !self.drawn,
+            Entrance::Opened(was) => *was == id,
+            Entrance::Picked => false,
+        };
+        if opened {
+            *entrance = Entrance::Opened(id);
+            element.into_any_element()
+        } else {
+            *entrance = Entrance::Picked;
+            fade_in(element, id, 0.).into_any_element()
+        }
     }
 
     /// View or Edit, for aside `aside`; with what's typed and not saved, a mark saying so.
