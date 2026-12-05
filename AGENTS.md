@@ -177,6 +177,9 @@ use `asides mcp`'s `get_aside`.
   here-string of its output. `codesign -dv` lists no `Authority=` lines: `-dvv` does.
 - `pgrep -f "<text>"` also matches the shell whose wait loop contains the text.
 - `launchctl setenv` reaches every app launched afterwards: `launchctl unsetenv` when done.
+- The asides window run by hand, outside the app's bundle, hands its links (`asides://`) to
+  `open -b`, which starts the /Applications copy: two copies then take the shortcuts. Replayed,
+  captured or quiet (`ASIDES_WINDOW_QUIET`), it sends none.
 - `dirijor new` ignores `--help` and creates a session: read its source (or `dirijor session run
   --help`) before trying commands.
 - The agent CLIs write into your home on first run (Copilot unpacks 170 MB): install them with
