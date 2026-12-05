@@ -59,6 +59,9 @@ impl Metrics {
     pub const NAV_ROW: f32 = 28.0;
     pub const SETTINGS_ROW: f32 = 50.0;
     pub const CONTROL: f32 = 26.0;
+    /// A stepper: its value in 56 points between two arrows of `CONTROL - 4`. A field in the rows
+    /// around one is as wide (the color's, over Room around a pin).
+    pub const STEPPER: f32 = 104.0;
     /// A page's column.
     pub const FORM: f32 = 640.0;
 }
@@ -1691,7 +1694,7 @@ impl RenderOnce for Stepper {
                 .child(icon(glyph, 12., t.secondary))
         };
         let mut number = div()
-            .min_w(px(56.))
+            .flex_1()
             .flex()
             .justify_center()
             .text_size(px(12.))
@@ -1726,6 +1729,7 @@ impl RenderOnce for Stepper {
             .on_key_down(keys)
             .relative()
             .flex_none()
+            .w(px(Metrics::STEPPER))
             .h(px(Metrics::CONTROL))
             .flex()
             .items_center()
