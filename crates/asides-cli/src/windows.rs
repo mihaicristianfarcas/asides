@@ -14,13 +14,16 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use asides_core::link::Link;
-use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, STILL_ACTIVE};
+use windows::Win32::Foundation::{
+    CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, STILL_ACTIVE, SetHandleInformation,
+};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows::Win32::System::Console::{
-    AttachConsole, FreeConsole, INPUT_RECORD, INPUT_RECORD_0, KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0,
-    SetConsoleCtrlHandler, WriteConsoleInputW,
+    AttachConsole, FreeConsole, GetStdHandle, INPUT_RECORD, INPUT_RECORD_0, KEY_EVENT, KEY_EVENT_RECORD,
+    KEY_EVENT_RECORD_0, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
+    WriteConsoleInputW,
 };
 use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -56,13 +59,32 @@ fn app() -> PathBuf {
 
 /// Hands the link to the app: starts it with the link, which the copy running takes (or, if none
 /// runs, it starts with it).
+///
+/// A copy started here stays running after this command ends, so it gets none of this command's
+/// standard handles: holding a script's pipe, it kept whatever read this command's output waiting
+/// until asides quit. Windows hands a new process every inheritable handle, not only the ones it's
+/// given, so they're made uninheritable first (the copies `Stdio::inherit` makes are unaffected).
 pub fn send(link: &Link) -> Result<()> {
+    use std::process::Stdio;
     let app = app();
     if !app.is_file() {
         bail!("could not find asides ({}). Is it installed?", app.display());
     }
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: a standard handle of this process, or none; only its inheritance changes.
+        unsafe {
+            if let Ok(handle) = GetStdHandle(which)
+                && !handle.is_invalid()
+            {
+                let _ = SetHandleInformation(handle, HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0));
+            }
+        }
+    }
     std::process::Command::new(&app)
         .arg(link.to_url())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .with_context(|| format!("could not start {}", app.display()))?;
     Ok(())
