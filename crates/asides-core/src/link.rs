@@ -58,6 +58,11 @@ pub enum Link {
         name: Permission,
         request: Option<String>,
     },
+    /// Quits and opens again with the asides window: Screen Recording allowed after asides started
+    /// takes a new process (`Permissions::screen_needs_reopen`; setup's Reopen asides).
+    Reopen {
+        request: Option<String>,
+    },
     /// How far setup got (`step`, a page of it), or `done` (finished, or skipped).
     Setup {
         step: String,
@@ -116,6 +121,7 @@ impl Link {
                 | Link::Window { .. }
                 | Link::Sessions { .. }
                 | Link::Report { .. }
+                | Link::Reopen { .. }
                 | Link::Quit => {}
                 Link::Send { id, to, .. } => {
                     q.append_pair("id", id);
@@ -201,6 +207,7 @@ impl Link {
             "update" => Some(Link::Update { step: Step::parse(&get("step")?)?, request }),
             "quit" => Some(Link::Quit),
             "permission" => Some(Link::Permission { name: Permission::parse(&get("name")?)?, request }),
+            "reopen" => Some(Link::Reopen { request }),
             "setup" => Some(Link::Setup { step: nonempty("step")?, request }),
             "login" => Some(Link::Login { open: get("open")?.parse().ok()?, request }),
             "sessions" => Some(Link::Sessions { request }),
@@ -236,6 +243,7 @@ impl Link {
             Link::Update { .. } => "update",
             Link::Quit => "quit",
             Link::Permission { .. } => "permission",
+            Link::Reopen { .. } => "reopen",
             Link::Setup { .. } => "setup",
             Link::Login { .. } => "login",
             Link::Sessions { .. } => "sessions",
@@ -258,6 +266,7 @@ impl Link {
             | Link::Download { request, .. }
             | Link::Update { request, .. }
             | Link::Permission { request, .. }
+            | Link::Reopen { request }
             | Link::Setup { request, .. }
             | Link::Login { request, .. }
             | Link::Sessions { request }
@@ -306,6 +315,7 @@ mod tests {
         round_trip(Link::Login { open: false, request: Some("r6".into()) });
         round_trip(Link::Sessions { request: Some("r5".into()) });
         round_trip(Link::Report { request: None });
+        round_trip(Link::Reopen { request: Some("r10".into()) });
         round_trip(Link::Simulate {
             wav: "/tmp/a b.wav".into(),
             image: Some("/tmp/i.png".into()),
