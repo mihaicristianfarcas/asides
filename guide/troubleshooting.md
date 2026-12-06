@@ -40,7 +40,9 @@ shortcuts whose only modifiers are Option, or Option and Shift.
 **"Updates are off."** The reason follows: a copy built from source (not notarized), one that
 isn't in an app, or on Windows one that isn't signed or didn't come from the installer, doesn't
 update itself. "asides can't write to …" means its directory isn't yours: download the new version from
-the website.
+the website. "macOS runs this copy from a read-only place" means it was opened from its disk image
+(or copied there other than by Finder): drag asides from the disk image into Applications in Finder,
+and open it there.
 
 **An update didn't install.** What happened is in `install.log`, in
 `~/Library/Caches/asides/updates/<version>/` (Windows: `%LOCALAPPDATA%\asides\updates\<version>\`,
