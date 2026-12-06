@@ -50,7 +50,7 @@ launch asides puts the `asides` command on your PATH. [What differs](guide/using
 ### Linux
 
 GNOME or KDE on Wayland, or an X11 desktop, with Vulkan. The packages were tested on Ubuntu, Debian,
-Fedora and openSUSE; Mint and Arch are [untested](guide/tested.md#systems).
+Fedora, openSUSE and Arch; Mint is [untested](guide/tested.md#systems).
 [What differs](guide/using.md#on-linux).
 
 | | x86_64 | Arm64 | Then |

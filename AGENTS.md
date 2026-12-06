@@ -550,7 +550,9 @@ use `asides mcp`'s `get_aside`.
   own reads, and the app and the window read the settings in a loop (`watch::is_change`).
 - KWin 6.8 without OpenGL (its virtual output in a VM with no display device) segfaults taking a
   screenshot (`RenderDevice::eglContext`), or even saying its `compositingType`: a test session there
-  can't take pictures. A VM with a display device gets OpenGL from Mesa's software renderer.
+  can't take pictures. A VM with a display device gets OpenGL from Mesa's software renderer, and so
+  does a headless one with `vgem` loaded (`sudo modprobe vgem`: a render node). Mesa's `device_select`
+  Vulkan layer then crashes every Vulkan app looking for a PCI device behind it: `NODEVICE_SELECT=1`.
 - Mutter's Xwayland socket has a backlog of 1 and only Mutter's main loop starts the server: a blocking
   X connection from inside Mutter's process deadlocks (its audio library's, with `DISPLAY` set), and
   from elsewhere it blocks while the server starts: on the app's main thread, `display::connect_x11`.
