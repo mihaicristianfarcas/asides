@@ -238,12 +238,15 @@ Background threads never touch AppKit (the pasteboard excepted); they send `User
 
 `sessions::discover` lists processes (`ps`), keeps interactive agents with a terminal (one per
 terminal; `agents.rs` says what each agent's process looks like and which of its runs aren't
-sessions), and reads their environment (`ps -E`) and folder (`lsof -d cwd`). What takes text
+sessions), and reads their environment (`KERN_PROCARGS2`, what `ps -E` reads) and folder (`lsof -d
+cwd`). What takes text
 itself comes first: tmux, Zellij, screen or Neovim, the nearest above the agent in the process tree
 when its variables name several (`sessions::innermost`), then WezTerm and kitty; else
 `TERM_PROGRAM` or `DIRIJOR_SESSION_ID` gives the host app. Their programs are found by those
 processes (`Host::tool`, `proc_pidpath`): the app's `PATH` has no Homebrew. An agent that titles its
-process (Pi, Kimi Code) wrote over what `ps` reads of its environment: its shell's stands in. The
+process zeroes the rest of its arguments (Pi), which `ps -E` took for the environment's end
+(`sessions::parse_procargs_env` skips them), or may write over its environment too (Kimi Code): its
+shell's stands in. The
 terminal device's access time is the last input: the latest reachable session is the default target
 (`sessions::latest`).
 
