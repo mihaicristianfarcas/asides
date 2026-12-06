@@ -101,6 +101,9 @@ changes.
   steps. When the overlay's look changes, change the website's figures (HTML, in `faces.rs`'s
   shapes and colors); Help draws the overlay's own pieces, so it follows by itself.
   What asides protects, the updater's checks included, goes in SECURITY.md.
+- **Claim only what's been seen.** guide/tested.md says where asides was checked and how: add a row
+  when you test on a new system, agent or terminal, and name how. The README and the website name a
+  system, an agent or a number only if that page backs it, and say "untested" where it doesn't.
 
 ## What you can and can't verify
 

@@ -12,10 +12,10 @@ click     pin what's under the pointer; drag to pin an area; talk
 ⌃⌥Space   send it to the agent session you typed into last
 ```
 
-- **Into the session you're already in:** Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI,
-  OpenCode and [17 more](guide/using.md#agents-and-terminals), in Terminal, iTerm, Ghostty, WezTerm,
-  [Diri](https://diri.sh), or tmux, Zellij or screen in any terminal (on Windows and Linux, any
-  terminal). Nothing to install in the agent.
+- **Into the session you're already in:** Claude Code, Codex, OpenCode, Gemini CLI, Antigravity CLI
+  and [18 more](guide/using.md#agents-and-terminals), in Terminal, iTerm, Ghostty, WezTerm,
+  [Diri](https://diri.sh), or tmux, Zellij or screen in any terminal (on Windows and Linux, other
+  terminals too). Nothing to install in the agent. [What's been tested](guide/tested.md).
 - **For anything on screen:** pins name the element (`button "Save"`, and in browsers the page and
   a CSS-like location). Measure like PixelSnap, draw arrows, take partial screenshots.
 - **Local and free:** [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on your Mac's GPU (on
@@ -29,7 +29,8 @@ system. Every file is signed, and also in the
 
 ### macOS
 
-macOS 14 or later, Apple silicon.
+Apple silicon, macOS 14 or later. Tested on macOS 26 and 27; 14 and 15 are
+[untested](guide/tested.md#systems).
 
 ```bash
 brew tap mihaicristianfarcas/asides https://github.com/mihaicristianfarcas/asides
@@ -42,19 +43,21 @@ asides to Applications. On first launch it offers to link the `asides` command i
 
 ### Windows
 
-Windows 10 (2004) or 11: run the installer for
+Windows 11, or Windows 10 from 2004 ([untested](guide/tested.md#systems)): run the installer for
 [x64](https://download.asides.mihaicristian.dev/asides-windows-x64-setup.exe) or
 [Arm64](https://download.asides.mihaicristian.dev/asides-windows-arm64-setup.exe) (no administrator needed). On first
 launch asides puts the `asides` command on your PATH. [What differs](guide/using.md#on-windows).
 
 ### Linux
 
-GNOME or KDE on Wayland, or any X11 desktop, with Vulkan. [What differs](guide/using.md#on-linux).
+GNOME or KDE on Wayland, or an X11 desktop, with Vulkan. The packages were tested on Ubuntu, Debian,
+Fedora and openSUSE; Mint and Arch are [untested](guide/tested.md#systems).
+[What differs](guide/using.md#on-linux).
 
 | | x86_64 | Arm64 | Then |
 |---|---|---|---|
 | Debian, Ubuntu, Mint | [.deb](https://download.asides.mihaicristian.dev/asides-linux-x86_64.deb) | [.deb](https://download.asides.mihaicristian.dev/asides-linux-aarch64.deb) | `sudo apt install ./asides-linux-*.deb` |
-| Fedora, openSUSE | [.rpm](https://download.asides.mihaicristian.dev/asides-linux-x86_64.rpm) | [.rpm](https://download.asides.mihaicristian.dev/asides-linux-aarch64.rpm) | `sudo dnf install ./asides-linux-*.rpm` (`zypper install` on openSUSE) |
+| Fedora, openSUSE | [.rpm](https://download.asides.mihaicristian.dev/asides-linux-x86_64.rpm) | [.rpm](https://download.asides.mihaicristian.dev/asides-linux-aarch64.rpm) | `sudo dnf install ./asides-linux-*.rpm`, or `sudo zypper install --allow-unsigned-rpm ./asides-linux-*.rpm` (it's signed with minisign) |
 | Arch | | | `makepkg -si`, beside [PKGBUILD](packaging/linux/PKGBUILD) |
 | Any other | [.tar.gz](https://download.asides.mihaicristian.dev/asides-linux-x86_64.tar.gz) | [.tar.gz](https://download.asides.mihaicristian.dev/asides-linux-aarch64.tar.gz) | `./install.sh`, from the archive, for you alone |
 
@@ -75,7 +78,7 @@ On [Windows](CONTRIBUTING.md#windows), `scripts\package-windows.ps1`; on
 1. Open asides. Setup walks you through the permissions, the voice model (190 MB) and where new
    sessions open, or skip it. asides lives in the menu bar (or the notification area) as `[a]`.
 2. Start your agent (`claude`, `codex`…) in Terminal, iTerm, Ghostty, WezTerm or Diri, or in tmux
-   anywhere (on Windows and Linux, any terminal), as usual.
+   anywhere (on Windows and Linux, your usual terminal), as usual.
 3. In the app you're testing, press `⌃⌥Space`, click, talk, and press `⌃⌥Space` again.
 
 Pins, measuring and screenshots work without a voice model; skipped, it's downloaded the first time
@@ -86,6 +89,7 @@ you click the pill's microphone.
 - [Using asides](guide/using.md): the tools, keys, where asides go, the window and the command
 - [Settings](guide/settings.md): `config.toml`
 - [Privacy and permissions](guide/privacy.md)
+- [What's been tested](guide/tested.md): systems, agents and terminals, and what hasn't been tried
 - [Troubleshooting](guide/troubleshooting.md); questions in
   [Discussions](https://github.com/mihaicristianfarcas/asides/discussions/categories/q-a)
 - [Security](SECURITY.md): what asides protects, and reporting a vulnerability
