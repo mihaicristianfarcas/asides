@@ -422,19 +422,55 @@ pub fn parse_ps(output: &str) -> Vec<Proc> {
         .collect()
 }
 
-/// Splits what `ps -E -ww -o command=` prints for a process (its arguments, then its environment)
-/// with what `ps -ww -o command=` prints (its arguments): the variables (`NAME=value` words after
-/// the arguments; values with spaces are cut at the first, which is enough for the names asides
-/// reads).
-pub fn parse_env(with_env: &str, args: &str) -> HashMap<String, String> {
-    let rest = with_env.strip_prefix(args.trim_end()).unwrap_or(with_env);
-    rest.split_whitespace()
-        .filter_map(|word| {
-            let (name, value) = word.split_once('=')?;
+/// The environment in a process's `KERN_PROCARGS2` (what `ps -E` reads): `argc`, the program's
+/// path, the arguments and the variables, each string ending in a NUL. A process that titles itself
+/// (Pi, through Node's `process.title`) writes its title over its arguments and zeroes the rest of
+/// them, so more NULs come before the variables than its `argc` strings account for; `ps` read the
+/// first as the variables' end, and said Pi had none. Here, the NULs between the arguments and the
+/// variables are skipped.
+pub fn parse_procargs_env(bytes: &[u8]) -> HashMap<String, String> {
+    let Some(argc) = bytes.get(..4).map(|b| i32::from_ne_bytes([b[0], b[1], b[2], b[3]])) else {
+        return HashMap::new();
+    };
+    let mut strings = bytes[4..].split(|&b| b == 0);
+    // The program's path, then the NULs that pad it, which split into empty strings.
+    let mut rest = strings.by_ref().skip_while(|s| s.is_empty());
+    let Some(_path) = rest.next() else { return HashMap::new() };
+    let mut rest = rest.skip_while(|s| s.is_empty());
+    // The arguments: the first, then `argc - 1` more (a zeroed one is empty).
+    let Some(_first) = rest.next() else { return HashMap::new() };
+    rest.by_ref().take(usize::try_from(argc).unwrap_or(0).saturating_sub(1)).for_each(drop);
+    rest.skip_while(|s| s.is_empty())
+        .take_while(|s| !s.is_empty())
+        .filter_map(|s| {
+            let s = std::str::from_utf8(s).ok()?;
+            let (name, value) = s.split_once('=')?;
             let valid = !name.is_empty() && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric());
             valid.then(|| (name.to_string(), value.to_string()))
         })
         .collect()
+}
+
+/// Process `pid`'s environment, from its `KERN_PROCARGS2`: empty if the kernel won't say (another
+/// user's process) or the process wrote over it.
+#[cfg(target_os = "macos")]
+fn environment(pid: i32) -> HashMap<String, String> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    // SAFETY: with no buffer, the kernel only writes the size it needs into `size`.
+    let asked = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut size, std::ptr::null_mut(), 0) };
+    if asked != 0 || size == 0 {
+        return HashMap::new();
+    }
+    let mut buffer = vec![0u8; size];
+    // SAFETY: the kernel writes at most `size` bytes into the buffer, and says how many in `size`.
+    let read =
+        unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
+    if read != 0 {
+        return HashMap::new();
+    }
+    buffer.truncate(size);
+    parse_procargs_env(&buffer)
 }
 
 /// Parses `lsof -a -d cwd -Fpn -p …`: each process's working directory.
@@ -496,13 +532,7 @@ pub fn discover() -> Vec<AgentSession> {
                 .collect()
         };
         let args = by_pid(&run("/bin/ps", &["-ww", "-o", "pid=,command=", "-p", &list]));
-        let envs = by_pid(&run("/bin/ps", &["-E", "-ww", "-o", "pid=,command=", "-p", &list]));
-        args.into_iter()
-            .map(|(pid, line)| {
-                let env = envs.get(&pid).map(|e| parse_env(e, &line)).unwrap_or_default();
-                (pid, (line, env))
-            })
-            .collect()
+        args.into_iter().map(|(pid, line)| (pid, (line, environment(pid)))).collect()
     };
     let read_wanted = read(&wanted);
     for p in procs.iter_mut().filter(|p| wanted.contains(&p.pid)) {
@@ -510,8 +540,8 @@ pub fn discover() -> Vec<AgentSession> {
         p.env = env;
         p.args = line.split_whitespace().map(String::from).collect();
     }
-    // An agent that titles its process (Pi, Kimi Code) writes over what `ps` reads of its
-    // environment: its shell's, which started it in the same terminal, says the same of it. (One a
+    // An agent that titles its process may write over its environment too (Kimi Code may, through
+    // setproctitle): its shell's, which started it in the same terminal, says the same of it. (One a
     // multiplexer started itself has none to ask.)
     let tty_of: HashMap<i32, Option<String>> = procs.iter().map(|p| (p.pid, p.tty.clone())).collect();
     let untitled: Vec<(i32, i32)> = procs
@@ -1146,18 +1176,50 @@ mod tests {
         assert_eq!((procs[0].pid, procs[0].ppid, procs[0].tty.as_deref()), (95393, 48885, Some("ttys001")));
         assert_eq!((procs[1].tty.as_deref(), procs[1].executable.as_str()), (None, "/Users/me/.codex/bin/codex"));
 
-        let env = parse_env(
-            "claude --resume x TERM=xterm-256color DIRIJOR_SESSION_ID=s_0dd5 PATH=/bin:/usr/bin LANG=en_US.UTF-8",
-            "claude --resume x",
-        );
-        assert_eq!(env.get("DIRIJOR_SESSION_ID").map(String::as_str), Some("s_0dd5"));
-        assert_eq!(env.get("TERM").map(String::as_str), Some("xterm-256color"));
-        assert!(!env.contains_key("--resume"));
-
         let lsof = "p95393\nfcwd\nn/Users/me/Developer/asides\np20\nfcwd\nn/tmp/x y\n";
         let dirs = parse_lsof_cwd(lsof);
         assert_eq!(dirs.get(&20), Some(&PathBuf::from("/tmp/x y")));
         assert_eq!(dirs.len(), 2);
+    }
+
+    /// A `KERN_PROCARGS2` buffer: `argc`, the path padded with NULs, then `rest` (NUL-separated).
+    fn procargs(argc: i32, path: &str, rest: &[u8]) -> Vec<u8> {
+        let mut bytes = argc.to_ne_bytes().to_vec();
+        bytes.extend_from_slice(path.as_bytes());
+        bytes.extend_from_slice(&[0; 3]);
+        bytes.extend_from_slice(rest);
+        bytes
+    }
+
+    #[test]
+    fn reads_the_environment_the_kernel_keeps() {
+        let plain = procargs(
+            3,
+            "/opt/homebrew/bin/claude",
+            b"claude\0--resume\0x\0TERM=xterm-256color\0DIRIJOR_SESSION_ID=s_0dd5\0PATH=/bin:/usr/bin\0\0executable_path=/opt/homebrew/bin/claude\0ptr_munge=\0",
+        );
+        let env = parse_procargs_env(&plain);
+        assert_eq!(env.get("DIRIJOR_SESSION_ID").map(String::as_str), Some("s_0dd5"));
+        assert_eq!(env.get("TERM").map(String::as_str), Some("xterm-256color"));
+        assert_eq!(env.len(), 3, "the arguments and what follows the variables are left out: {env:?}");
+
+        // Pi, titled: its second argument, a path to its script, zeroed after the title.
+        let mut titled = b"pi".to_vec();
+        titled.extend_from_slice(&[0; 85]);
+        titled.extend_from_slice(
+            b"TMUX=/private/tmp/tmux-501/default,123,0\0TMUX_PANE=%3\0\0executable_path=/opt/homebrew/bin/node\0",
+        );
+        let env = parse_procargs_env(&procargs(2, "/opt/homebrew/bin/node", &titled));
+        assert_eq!(env.get("TMUX_PANE").map(String::as_str), Some("%3"));
+        assert_eq!(env.len(), 2);
+
+        // An argument given empty is still an argument.
+        let empty = procargs(3, "/bin/cmd", b"cmd\0\0x\0LANG=en_US.UTF-8\0\0");
+        assert_eq!(parse_procargs_env(&empty).get("LANG").map(String::as_str), Some("en_US.UTF-8"));
+
+        // Cut short, or nothing at all.
+        assert!(parse_procargs_env(&procargs(2, "/bin/cmd", b"cmd")).is_empty());
+        assert!(parse_procargs_env(&[1, 0]).is_empty());
     }
 
     /// Lists the sessions running on this Mac: `cargo test -p asides-core discovers -- --ignored --nocapture`.

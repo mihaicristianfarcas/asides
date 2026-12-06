@@ -427,8 +427,11 @@ use `asides mcp`'s `get_aside`.
 - On a Mac `ps -o comm` is the program as it was started (`tmux`, found on a terminal's `PATH`; Cursor's
   `node`, which its script starts as `agent` or `cursor-agent`): `proc_pidpath` says where it is. The
   app's `PATH` has no Homebrew: a multiplexer's program is the one its own process runs.
-- An agent that titles its process (Pi, Kimi Code) writes over the arguments and the environment `ps
-  -E` reads on a Mac: its shell's, on the same terminal, stands in.
+- An agent that titles its process writes over its arguments on a Mac. Pi (Node's `process.title`)
+  zeroes the rest of them, and `ps -E` read the first extra NUL as the environment's end: it said Pi
+  had none, and Pi's terminal was unknown. asides reads `KERN_PROCARGS2` itself and skips them
+  (`sessions::parse_procargs_env`). Kimi Code (setproctitle) may write over its environment too: its
+  shell's, on the same terminal, stands in.
 - A multiplexer's programs get the variables of the terminal it started in, and Neovim's those of the
   multiplexer it runs in: which one runs an agent is the nearest above it in the process tree
   (`sessions::innermost`). tmux's and Zellij's panes are their servers' children; macOS's screen 4.0
