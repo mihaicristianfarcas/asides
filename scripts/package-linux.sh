@@ -96,6 +96,9 @@ CONTROL
 fi
 
 # --- .rpm ---
+# A font GPUI looks for, by its package's name: openSUSE's fontconfig brings none (Debian's does), and
+# without one both windows panic as they open. Its `font(…)` names can't be used: texlive packages
+# claim them there.
 if command -v rpmbuild >/dev/null; then
     rpm=$work/rpm
     mkdir -p "$rpm/SPECS" "$rpm/RPMS"
@@ -107,6 +110,7 @@ Summary: Freeze the screen, click what's wrong, say why
 License: MIT OR Apache-2.0
 URL: https://github.com/mihaicristianfarcas/asides
 Requires: fontconfig
+Requires: (dejavu-sans-fonts or dejavu-fonts or google-noto-sans-fonts or google-noto-sans-vf-fonts or noto-sans-fonts or adwaita-sans-fonts or adwaita-fonts or abattis-cantarell-fonts or abattis-cantarell-vf-fonts or cantarell-fonts)
 Requires: (vulkan-loader or libvulkan1)
 Recommends: (mesa-vulkan-drivers or libvulkan_lvp)
 Recommends: (xorg-x11-server-Xwayland or xwayland)
