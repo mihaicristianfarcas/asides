@@ -328,7 +328,15 @@ settings do, and ask the app through links: `asides://permission`
 (opening at login, as General's switch does). While the window is open, the app looks at the
 permissions and opening at login again, off the main thread, into `state.permissions` and
 `state.open_at_login`, when an app comes to the front (back from System Settings, or a prompt
-answered) or Accessibility changes for an app: macOS says nothing more.
+answered), when Accessibility changes for an app, and when tccd says any permission changed
+(`com.apple.tcc.access.changed`, while the user is still in System Settings); a change heard
+during a look means one more look after it. A running app keeps its first answers for Screen
+Recording (`CGPreflightScreenCaptureAccess`) and Accessibility (`AXIsProcessTrusted`, until a
+notification reaches its main thread, possibly after the look it started read), so the look asks a
+new process, `asides-app --permissions`, which is asides' too. Screen Recording allowed since
+asides started is used only by a new process: the row says so (`screen_needs_reopen`) and its
+Reopen asides (`asides://reopen`) quits, while `asides-app --reopen-after PID` waits for that
+exit (kqueue) and opens asides again with its window.
 
 ### Updating
 

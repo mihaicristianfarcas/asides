@@ -3749,9 +3749,13 @@ impl AsidesWindow {
             Need::Screen => (
                 "display",
                 SCREEN_PERMISSION.into(),
-                match cfg!(target_os = "linux") {
-                    true => "To freeze the screen. GNOME asks once.".into(),
-                    false => "To freeze the screen. macOS may ask to reopen asides after.".into(),
+                match () {
+                    _ if cfg!(target_os = "linux") => "To freeze the screen. GNOME asks once.".into(),
+                    _ if p.screen && p.screen_needs_reopen => {
+                        "To freeze the screen. Allowed since asides opened: macOS lets it use it once asides reopens."
+                            .into()
+                    }
+                    _ => "To freeze the screen. macOS may ask to reopen asides after.".into(),
                 },
                 "ScreenCapture",
                 Permission::Screen,
@@ -3783,11 +3787,22 @@ impl AsidesWindow {
         };
         // Not known yet (the app hasn't looked): nothing to press.
         let known = self.state.pid != 0 && (p.checked_ms > 0 || matches!(need, Need::Microphone));
+        // Allowed, and this asides started without it (`Permissions::screen_needs_reopen`).
+        let reopen = matches!(need, Need::Screen) && p.screen && p.screen_needs_reopen;
         // Linux's screenshots can be asked for again, a "no" included (`capture::request`).
         let asks_again = cfg!(target_os = "linux") && matches!(need, Need::Screen);
         let asked = !asks_again && self.asked.contains(&ask.as_str());
         let control: AnyElement = match (known, status) {
             (false, _) => chip("Looking…", t.tertiary).into_any_element(),
+            (true, "granted") if reopen => div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(chip("Allowed", t.fresh))
+                .child(button("reopen-screen", "Reopen asides", t).accent().on_click(|_, _, _| {
+                    let _ = send_link(&Link::Reopen { request: None });
+                }))
+                .into_any_element(),
             (true, "granted") => chip("Allowed", t.fresh).into_any_element(),
             (true, _) if asked || status == "denied" => {
                 let url = match () {

@@ -86,6 +86,9 @@ pub struct Looked {
 pub struct Permissions {
     /// Screen Recording: to freeze the screen.
     pub screen: bool,
+    /// Screen Recording allowed after asides started: macOS lets only a new process use it, so asides
+    /// has to reopen first (a Mac's; `screen` says it's allowed).
+    pub screen_needs_reopen: bool,
     /// Accessibility: to name what's under a pin.
     pub accessibility: bool,
     /// Automation, by app ("Terminal", "Ghostty"): `granted`, `denied`, `undetermined`, or
@@ -93,6 +96,48 @@ pub struct Permissions {
     pub automation: Vec<(String, String)>,
     /// When they were looked at (milliseconds since the epoch; 0: not yet).
     pub checked_ms: u64,
+}
+
+/// Screen Recording and Accessibility as a new process of asides finds them (`asides-app
+/// --permissions`): in a running one, macOS keeps both first answers (ARCHITECTURE.md's "Setting
+/// up").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fresh {
+    pub screen: bool,
+    pub accessibility: bool,
+}
+
+impl Fresh {
+    /// As the new process prints it.
+    pub fn say(self) -> String {
+        format!("screen={} accessibility={}\n", u8::from(self.screen), u8::from(self.accessibility))
+    }
+
+    /// What it printed; None for anything else (it failed, or said only half).
+    pub fn read(said: &str) -> Option<Fresh> {
+        let mut screen = None;
+        let mut accessibility = None;
+        for word in said.split_whitespace() {
+            let (key, value) = word.split_once('=')?;
+            let value = match value {
+                "1" => true,
+                "0" => false,
+                _ => return None,
+            };
+            match key {
+                "screen" => screen = Some(value),
+                "accessibility" => accessibility = Some(value),
+                _ => {}
+            }
+        }
+        Some(Fresh { screen: screen?, accessibility: accessibility? })
+    }
+
+    /// Whether asides has to reopen to use Screen Recording: macOS allows it now, and this process
+    /// started without it (`own`, its first answer).
+    pub fn screen_needs_reopen(self, own: bool) -> bool {
+        self.screen && !own
+    }
 }
 
 impl Permissions {
@@ -175,6 +220,33 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_new_process_says_is_what_the_app_reads() {
+        for (screen, accessibility) in [(false, false), (true, false), (false, true), (true, true)] {
+            let fresh = Fresh { screen, accessibility };
+            assert_eq!(Fresh::read(&fresh.say()), Some(fresh));
+        }
+    }
+
+    #[test]
+    fn a_new_process_that_says_nothing_or_half_is_no_answer() {
+        assert_eq!(Fresh::read(""), None);
+        assert_eq!(Fresh::read("screen=1\n"), None);
+        assert_eq!(Fresh::read("screen=yes accessibility=1\n"), None);
+        assert_eq!(Fresh::read("dyld: missing symbol\n"), None);
+    }
+
+    #[test]
+    fn only_screen_recording_allowed_since_asides_started_needs_a_reopen() {
+        let allowed = Fresh { screen: true, accessibility: false };
+        let not = Fresh { screen: false, accessibility: false };
+        assert!(allowed.screen_needs_reopen(false));
+        assert!(!allowed.screen_needs_reopen(true));
+        // Turned off since: nothing a reopen gives.
+        assert!(!not.screen_needs_reopen(true));
+        assert!(!not.screen_needs_reopen(false));
+    }
 
     #[test]
     fn round_trips() {

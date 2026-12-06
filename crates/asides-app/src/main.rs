@@ -79,7 +79,7 @@ use asides_core::paths;
 use asides_core::picture;
 use asides_core::rich::Rich;
 use asides_core::sessions::{self, AgentSession};
-use asides_core::state::{self as app_state, AppState, LoginItem, Looked, Permission, Permissions};
+use asides_core::state::{self as app_state, AppState, Fresh, LoginItem, Looked, Permission, Permissions};
 use asides_core::takes;
 use asides_core::update::{Phase, Status as UpdateStatus, Step, Version};
 use asides_core::wispr::Dictation;
@@ -338,9 +338,11 @@ struct App {
     restart: Option<bool>,
     /// The newest version whose What's New the user saw.
     whats_new_seen: String,
-    /// What macOS lets asides do, as last looked at, and whether a look is under way.
+    /// What macOS lets asides do, as last looked at, whether a look is under way, and whether it
+    /// may have changed since that look started (then it looks again as that one ends).
     permissions: Permissions,
     checking_permissions: bool,
+    permissions_again: bool,
     /// Whether asides opens at login, as macOS last said (looked at with the permissions).
     open_at_login: LoginItem,
     /// The user went through setup or skipped it, and how far it got.
@@ -351,6 +353,12 @@ struct App {
 }
 
 fn main() {
+    // A process of asides' own for what only a new one sees (`system::fresh_permissions`), or for
+    // opening asides again once it quit (`system::reopen_after`): first, so it starts nothing else.
+    #[cfg(target_os = "macos")]
+    if let Some(code) = helper(&std::env::args().collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     // An agent's process can start the app (`asides` run by an agent): don't hand that session's
     // markers to every terminal and agent the app starts.
     for marker in agents::inherited_markers() {
@@ -417,6 +425,22 @@ fn main() {
         };
         system::main_thread_done(&watchdog);
     });
+}
+
+/// What `asides-app` is asked to do besides being the app (`system::ANSWER_PERMISSIONS`,
+/// `system::REOPEN_AFTER`), and its exit code; None: be the app.
+#[cfg(target_os = "macos")]
+fn helper(args: &[String]) -> Option<i32> {
+    match args.get(1).map(String::as_str) {
+        Some(system::ANSWER_PERMISSIONS) => {
+            print!("{}", Fresh { screen: capture::permitted(), accessibility: elements::trusted() }.say());
+            Some(0)
+        }
+        Some(system::REOPEN_AFTER) => {
+            Some(args.get(2).and_then(|pid| pid.parse().ok()).map_or(2, system::reopen_after))
+        }
+        _ => None,
+    }
 }
 
 impl App {
@@ -505,6 +529,7 @@ impl App {
             whats_new_seen,
             permissions: previous.permissions,
             checking_permissions: false,
+            permissions_again: false,
             open_at_login: LoginItem::Unknown,
             onboarded: previous.onboarded,
             setup_step: previous.setup_step,
@@ -703,7 +728,8 @@ impl App {
                     }
                 }
                 self.checking_permissions = false;
-                self.screen_permitted |= permissions.screen;
+                // What this process can use: allowed since it started, it takes a reopen.
+                self.screen_permitted |= permissions.screen && !permissions.screen_needs_reopen;
                 let changed = mic != self.mic
                     || open_at_login != self.open_at_login
                     || Permissions { checked_ms: 0, ..permissions.clone() }
@@ -712,6 +738,9 @@ impl App {
                 if changed {
                     self.refresh();
                     self.publish();
+                }
+                if std::mem::take(&mut self.permissions_again) {
+                    self.check_permissions();
                 }
             }
         }
@@ -736,6 +765,7 @@ impl App {
             }
             Link::Update { step, .. } => self.update_step(step),
             Link::Permission { name, .. } => self.ask_permission(name),
+            Link::Reopen { .. } => self.reopen(),
             Link::Setup { step, .. } => match step.as_str() {
                 "done" => (self.onboarded, self.setup_step) = (true, None),
                 _ => self.setup_step = Some(step),
@@ -1284,6 +1314,11 @@ impl App {
     /// The screen can't be seen yet: macOS is asked, and says where to allow it.
     #[cfg(not(target_os = "linux"))]
     fn screen_not_permitted(&mut self) {
+        // Allowed since asides started, as last looked at: only reopening is left.
+        if self.permissions.screen_needs_reopen {
+            return self
+                .fail("macOS lets asides see the screen now: reopen asides (Settings → General) to use it.".into());
+        }
         capture::request();
         self.fail(
             "asides needs to see the screen to freeze it: allow it in System Settings → Privacy & Security → \
@@ -1291,6 +1326,20 @@ impl App {
                 .into(),
         );
     }
+
+    /// Quits and opens again, with its window: Screen Recording allowed since asides started takes a
+    /// new process (setup's and General's Reopen asides).
+    #[cfg(target_os = "macos")]
+    fn reopen(&mut self) {
+        match system::reopen_after_quitting() {
+            Ok(()) => self.request_quit(),
+            Err(message) => self.fail(message),
+        }
+    }
+
+    /// Only a Mac keeps a running app's first answer.
+    #[cfg(not(target_os = "macos"))]
+    fn reopen(&mut self) {}
 
     /// The screen can't be seen yet: GNOME shows its question only for the app in front, so asides'
     /// window comes up with the button that asks.
@@ -2389,7 +2438,9 @@ impl App {
     /// Looks at what macOS lets asides do, and whether it opens at login (off the main thread:
     /// Screen Recording takes 11 ms, and Apple events wait on the app asked about).
     fn check_permissions(&mut self) {
+        // A change heard during a look may come after it read: one more look once it ends.
         if std::mem::replace(&mut self.checking_permissions, true) {
+            self.permissions_again = true;
             return;
         }
         let proxy = self.proxy.clone();
@@ -2400,9 +2451,17 @@ impl App {
                 .filter_map(|app| deliver::automated_bundle(app).map(|bundle| (app, bundle)))
                 .map(|(app, bundle)| (app.to_string(), system::automation(bundle, false).as_str().to_string()))
                 .collect();
+            let own = Fresh { screen: capture::permitted(), accessibility: elements::trusted() };
+            // On a Mac a running app keeps its first answers: a new process says what macOS allows
+            // now (`system::fresh_permissions`).
+            #[cfg(target_os = "macos")]
+            let now = system::fresh_permissions().unwrap_or(own);
+            #[cfg(not(target_os = "macos"))]
+            let now = own;
             let permissions = Permissions {
-                screen: capture::permitted(),
-                accessibility: elements::trusted(),
+                screen: now.screen,
+                screen_needs_reopen: now.screen_needs_reopen(own.screen),
+                accessibility: now.accessibility,
                 automation,
                 checked_ms: history::now_ms(),
             };

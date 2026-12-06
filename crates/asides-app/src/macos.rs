@@ -1,18 +1,27 @@
 //! Small AppKit/AVFoundation helpers: sounds, the microphone and Automation permissions, apps in
 //! front, the command link, opening at login.
+//!
+//! What macOS allows asides is heard as it changes (`on_permission_changes`: tccd's notification,
+//! among others) and read from a new process (`fresh_permissions`): in this one, Screen Recording
+//! and Accessibility keep their first answers. A new process is also how a Screen Recording allowed
+//! since asides started is used: asides reopens (`reopen_after_quitting`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::ffi::c_void;
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use std::ptr::NonNull;
 
-use asides_core::state::LoginItem;
-use block2::RcBlock;
+use asides_core::link::Link;
+use asides_core::state::{Fresh, LoginItem};
+use block2::{Block, RcBlock};
+use dispatch2::DispatchQueue;
 use objc2::AllocAnyThread;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
@@ -186,12 +195,33 @@ pub fn open(link: &str) {
     });
 }
 
+unsafe extern "C" {
+    /// libnotify (in libSystem): runs `handler` on `queue` each time the Darwin notification `name`
+    /// is posted.
+    fn notify_register_dispatch(
+        name: *const c_char,
+        out_token: *mut c_int,
+        queue: &DispatchQueue,
+        handler: &Block<dyn Fn(c_int)>,
+    ) -> u32;
+}
+
+/// The Darwin notification tccd posts as any app's permission changes: a switch in System
+/// Settings, a prompt answered, `tccutil reset`. Screen Recording and Automation included.
+const TCC_CHANGED: &CStr = c"com.apple.tcc.access.changed";
+
+/// `asides-app --permissions`: prints what macOS allows asides now (`Fresh::say`) and exits.
+pub const ANSWER_PERMISSIONS: &str = "--permissions";
+/// `asides-app --reopen-after PID`: waits for asides (PID) to quit, then opens it again.
+pub const REOPEN_AFTER: &str = "--reopen-after";
+
 /// Calls `changed` when what macOS lets asides do may have changed: an app came to the front (back
-/// from System Settings, or a permission prompt answered), or Accessibility was turned on or off
-/// for an app. macOS tells nothing more: Screen Recording and Automation change in System
-/// Settings, which the user leaves.
+/// from System Settings, or a permission prompt answered), Accessibility was turned on or off for
+/// an app, or tccd says any permission changed (while the user is still in System Settings).
 pub fn on_permission_changes(changed: impl Fn() + 'static) {
-    let block = RcBlock::new(move |_: NonNull<NSNotification>| changed());
+    let changed = Rc::new(changed);
+    let heard = changed.clone();
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| heard());
     let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
     let activated = unsafe { NSWorkspaceDidActivateApplicationNotification };
     std::mem::forget(unsafe {
@@ -202,6 +232,101 @@ pub fn on_permission_changes(changed: impl Fn() + 'static) {
     std::mem::forget(unsafe {
         distributed.addObserverForName_object_queue_usingBlock(Some(&accessibility), None, None, &block)
     });
+    // On the main queue, where `changed` lives; notify keeps a copy of the block.
+    let tcc = RcBlock::new(move |_: c_int| changed());
+    let mut token = 0;
+    // SAFETY: a NUL-terminated name, a token to write, the main queue and a block, all valid for
+    // the call.
+    let status = unsafe { notify_register_dispatch(TCC_CHANGED.as_ptr(), &mut token, DispatchQueue::main(), &tcc) };
+    if status != 0 {
+        asides_core::log::problem(format_args!("permission changes: notify_register_dispatch failed ({status})"));
+    }
+}
+
+/// Screen Recording and Accessibility as macOS allows them now, asked of a new `asides-app`
+/// (`ANSWER_PERMISSIONS`). This process keeps both first answers: `CGPreflightScreenCaptureAccess`
+/// until it quits, and `AXIsProcessTrusted` until HIServices hears `com.apple.accessibility.api` on
+/// the main thread, which asides' own observer may hear first, so that a look it starts read the
+/// old answer. The new process is asides' (its responsible app), so macOS answers for asides. None
+/// when it can't be asked.
+pub fn fresh_permissions() -> Option<Fresh> {
+    let output = Command::new(std::env::current_exe().ok()?)
+        .arg(ANSWER_PERMISSIONS)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    Fresh::read(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Starts the process that opens asides again once this one has quit (`REOPEN_AFTER`): asides must
+/// quit right after.
+pub fn reopen_after_quitting() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    Command::new(exe)
+        .arg(REOPEN_AFTER)
+        .arg(std::process::id().to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // Its own process group: what ends asides doesn't end it.
+        .process_group(0)
+        .spawn()
+        .map(drop)
+        .map_err(|err| format!("Couldn't reopen asides ({err})"))
+}
+
+/// Waits for asides (`pid`) to quit, then opens it again, with its window (`REOPEN_AFTER`). The
+/// kernel says when it exits (kqueue), so nothing is asked on a timer. Returns the exit code.
+pub fn reopen_after(pid: i32) -> i32 {
+    if !wait_for_exit(pid) {
+        return 1;
+    }
+    // This program is asides.app/Contents/MacOS/asides-app.
+    let Some(app) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.ancestors().nth(3).map(Path::to_path_buf))
+        .filter(|app| app.extension().is_some_and(|e| e == "app"))
+    else {
+        return 1;
+    };
+    let window = Link::Window { request: None }.to_url();
+    match Command::new("/usr/bin/open").arg("-a").arg(app).arg(window).status() {
+        Ok(status) if status.success() => 0,
+        _ => 1,
+    }
+}
+
+/// Blocks until process `pid` has exited (true), or says it can't wait for it (false).
+fn wait_for_exit(pid: i32) -> bool {
+    let watch = libc::kevent {
+        ident: pid as libc::uintptr_t,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: std::ptr::null_mut(),
+    };
+    // SAFETY: a kqueue of this process's own; `kevent` reads one change and writes at most one event
+    // into `heard`, both valid for the call.
+    unsafe {
+        let queue = libc::kqueue();
+        if queue < 0 {
+            return false;
+        }
+        let mut heard: libc::kevent = std::mem::zeroed();
+        loop {
+            if libc::kevent(queue, &watch, 1, &mut heard, 1, std::ptr::null()) >= 0 {
+                // Its exit, or an error event: it had already gone (ESRCH).
+                return true;
+            }
+            match std::io::Error::last_os_error().raw_os_error() {
+                Some(libc::EINTR) => continue,
+                Some(libc::ESRCH) => return true,
+                _ => return false,
+            }
+        }
+    }
 }
 
 /// Calls `left` with the bundle ID of each app that stops being the one in front.
