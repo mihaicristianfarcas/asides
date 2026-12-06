@@ -470,7 +470,7 @@ pub fn installed_in(dir: &Path) -> bool {
         .is_some_and(|found| normal(&found) == normal(&dir.to_string_lossy()))
 }
 
-/// Windows' build (`26100`), what releases name the oldest they run on by (`10.0.19041`).
+/// Windows' build (`26100`), what releases name the oldest they run on by (`10.0.22000`).
 pub fn build_number() -> Option<u32> {
     let key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
     registry_string(HKEY_LOCAL_MACHINE, key, "CurrentBuild")?.trim().parse().ok()

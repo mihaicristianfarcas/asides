@@ -67,8 +67,8 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 ArchitecturesAllowed={#Architectures}
 ArchitecturesInstallIn64BitMode={#Architectures}
-; Windows 10 2004: the pill left out of captures (WDA_EXCLUDEFROMCAPTURE).
-MinVersion=10.0.19041
+; Windows 11 (21H2, build 22000): the oldest asides supports.
+MinVersion=10.0.22000
 ; An asides that runs holds its files: the installer closes it (Restart Manager), and asks first
 ; unless it runs silently.
 CloseApplications=force

@@ -20,8 +20,8 @@ import urllib.error
 import urllib.request
 
 REPO = "mihaicristianfarcas/asides"
-# Windows 10 2004 (the installer's MinVersion): the pill left out of captures.
-OLDEST_WINDOWS = "10.0.19041"
+# Windows 11 (the installer's MinVersion): copies on Windows 10 aren't offered newer releases.
+OLDEST_WINDOWS = "10.0.22000"
 # Releases kept in the feed besides the new one: What's New shows their notes.
 KEEP = 4
 

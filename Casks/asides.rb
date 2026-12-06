@@ -17,7 +17,7 @@ cask "asides" do
   # asides updates itself (Settings → Updates); `brew upgrade --greedy` updates it too.
   auto_updates true
   depends_on arch: :arm64
-  depends_on macos: :sonoma
+  depends_on macos: :tahoe
 
   app "asides.app"
   binary "#{appdir}/asides.app/Contents/Helpers/asides"
