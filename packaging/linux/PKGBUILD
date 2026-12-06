@@ -6,7 +6,9 @@ pkgdesc="Freeze the screen, click what's wrong, say why; it goes to your coding 
 arch=('x86_64' 'aarch64')
 url="https://github.com/mihaicristianfarcas/asides"
 license=('MIT OR Apache-2.0')
-depends=('alsa-lib' 'fontconfig' 'gcc-libs' 'libcap' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'polkit' 'vulkan-icd-loader' 'xorg-xwayland')
+# A font GPUI looks for, by its family's name (Arch's fontconfig brings none, and `ttf-font` may be one
+# it doesn't): without one, both windows panic as they open.
+depends=('alsa-lib' 'fontconfig' 'ttf-dejavu' 'gcc-libs' 'libcap' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'polkit' 'vulkan-icd-loader' 'xorg-xwayland')
 optdepends=('vulkan-swrast: draws without a GPU that has Vulkan'
             'libpipewire: clips on Wayland')
 provides=('asides')
