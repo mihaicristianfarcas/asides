@@ -209,8 +209,7 @@ frozen joins the aside, where you said it.
 
 ## On Windows
 
-asides works the same on Windows 11, x64 or Arm64 (Windows 10 from 2004 installs it, but is
-[untested](tested.md#systems)), with these differences:
+asides works the same on Windows 11, x64 or Arm64, with these differences:
 
 | | |
 |---|---|

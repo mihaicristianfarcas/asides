@@ -5,7 +5,7 @@ Fixes, docs and features are welcome. For anything bigger than a fix, open an is
 
 ## Set up
 
-macOS 14+, recent stable Rust, the Xcode Command Line Tools and CMake (`brew install cmake`).
+macOS 26+, recent stable Rust, the Xcode Command Line Tools and CMake (`brew install cmake`).
 
 ```bash
 git clone https://github.com/mihaicristianfarcas/asides && cd asides
@@ -23,7 +23,7 @@ make fixtures    # once: test audio from the macOS voices
 
 ### Windows
 
-Windows 10 (2004) or 11 (a VM works: UTM runs Windows 11 for Arm on a Mac), stable Rust's MSVC
+Windows 11 (a VM works: UTM runs Windows 11 for Arm on a Mac), stable Rust's MSVC
 toolchain, Visual Studio 2022's Build Tools (C++, the Windows SDK; on Arm64 also its Clang), CMake,
 LLVM (`winget install LLVM.LLVM`, for whisper.cpp's bindings) and, on Arm64, Ninja. ggml refuses
 MSVC on Arm64, so there whisper.cpp is built with clang-cl:

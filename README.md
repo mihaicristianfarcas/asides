@@ -29,8 +29,7 @@ system. Every file is signed, and also in the
 
 ### macOS
 
-Apple silicon, macOS 14 or later. Tested on macOS 26 and 27; 14 and 15 are
-[untested](guide/tested.md#systems).
+Apple silicon, macOS 26 or later.
 
 ```bash
 brew tap mihaicristianfarcas/asides https://github.com/mihaicristianfarcas/asides
@@ -43,7 +42,7 @@ asides to Applications. On first launch it offers to link the `asides` command i
 
 ### Windows
 
-Windows 11, or Windows 10 from 2004 ([untested](guide/tested.md#systems)): run the installer for
+Windows 11: run the installer for
 [x64](https://download.asides.mihaicristian.dev/asides-windows-x64-setup.exe) or
 [Arm64](https://download.asides.mihaicristian.dev/asides-windows-arm64-setup.exe) (no administrator needed). On first
 launch asides puts the `asides` command on your PATH. [What differs](guide/using.md#on-windows).

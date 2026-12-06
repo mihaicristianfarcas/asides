@@ -785,7 +785,7 @@ h2 { font-size: var(--text-title); font-weight: 650; line-height: 1.12; letter-s
             <h4 class="system-name">Mac</h4>
             <div class="files">
               <div class="file">
-                <div class="what"><b>Disk image</b><span class="how">Drag asides to Applications. Apple silicon, macOS&nbsp;14 or later; tested on 26 and 27.</span></div>
+                <div class="what"><b>Disk image</b><span class="how">Drag asides to Applications. Apple silicon, macOS&nbsp;26 or later.</span></div>
                 <div class="get"><a class="pill" href="https://download.asides.mihaicristian.dev/asides.dmg"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>.dmg</a></div>
               </div>
               <div class="file wrap">
@@ -806,7 +806,7 @@ brew install --cask mihaicristianfarcas/asides/asides</code></pre><button class=
             <h4 class="system-name">Windows</h4>
             <div class="files">
               <div class="file">
-                <div class="what"><b>Installer</b><span class="how">Windows&nbsp;11 (Windows&nbsp;10 from 2004 is untested). No administrator needed.</span></div>
+                <div class="what"><b>Installer</b><span class="how">Windows&nbsp;11. No administrator needed.</span></div>
                 <div class="get"><a class="pill" href="https://download.asides.mihaicristian.dev/asides-windows-x64-setup.exe"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>x64</a><a class="pill" href="https://download.asides.mihaicristian.dev/asides-windows-arm64-setup.exe"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Arm64</a></div>
               </div>
             </div>
@@ -879,7 +879,7 @@ copilot mcp add asides -- asides mcp</code></pre><button class="copy" type="butt
     <div class="qs">
       <details>
         <summary>What does it run on?<span class="x" aria-hidden="true"></span></summary>
-        <div class="a"><p>Tested on macOS 26 and 27 on Apple silicon; Windows 11, x64 and Arm64; and Ubuntu, Debian, Fedora and openSUSE, x86_64 and Arm64, on GNOME and KDE (Wayland) and X11, with Vulkan. It also installs on macOS 14 and 15 and Windows 10 (from 2004), which nobody has tried yet. <a href="https://github.com/mihaicristianfarcas/asides/blob/main/guide/tested.md">What's been tested</a> says what was checked where.</p></div>
+        <div class="a"><p>macOS 26 or later on Apple silicon, and Windows 11, x64 or Arm64. On Linux, GNOME or KDE on Wayland, or an X11 desktop, x86_64 or Arm64, with Vulkan: tested on Ubuntu, Debian, Fedora and openSUSE. <a href="https://github.com/mihaicristianfarcas/asides/blob/main/guide/tested.md">What's been tested</a> says what was checked where.</p></div>
       </details>
       <details>
         <summary>How is it different from a screenshot and dictation?<span class="x" aria-hidden="true"></span></summary>
@@ -891,7 +891,7 @@ copilot mcp add asides -- asides mcp</code></pre><button class="copy" type="butt
       </details>
       <details>
         <summary>Which agents work with it?<span class="x" aria-hidden="true"></span></summary>
-        <div class="a"><p>Tried end to end: Claude Code, Codex, OpenCode, Antigravity CLI, Gemini CLI, Qwen Code, Kilo Code, Crush, goose, Continue CLI, Mistral Vibe, iFlow CLI, Cline and Aider. asides also recognizes Copilot CLI, Cursor CLI, Droid, Amp, Kiro CLI, Auggie, Kimi Code and Letta Code, untried because each needs an account, and Pi, which it can't type into on macOS&nbsp;27 yet (<a href="https://github.com/mihaicristianfarcas/asides/blob/main/guide/tested.md#agents">details</a>). On a Mac, in Terminal, iTerm, Ghostty, WezTerm, kitty or Diri, or in tmux, Zellij or screen in any app; on Windows (WSL too) and Linux, in other terminals too. asides types each aside in the way you would, so there's nothing to install in the agent. Any agent with MCP can also read past asides, and look again at what a pin was on, through <code>asides mcp</code>.</p></div>
+        <div class="a"><p>Tried end to end: Claude Code, Codex, OpenCode, Antigravity CLI, Gemini CLI, Qwen Code, Kilo Code, Crush, goose, Continue CLI, Mistral Vibe, iFlow CLI, Cline, Aider and Pi. asides also recognizes Copilot CLI, Cursor CLI, Droid, Amp, Kiro CLI, Auggie, Kimi Code and Letta Code, untried because each needs an account (<a href="https://github.com/mihaicristianfarcas/asides/blob/main/guide/tested.md#agents">details</a>). On a Mac, in Terminal, iTerm, Ghostty, WezTerm, kitty or Diri, or in tmux, Zellij or screen in any app; on Windows (WSL too) and Linux, in other terminals too. asides types each aside in the way you would, so there's nothing to install in the agent. Any agent with MCP can also read past asides, and look again at what a pin was on, through <code>asides mcp</code>.</p></div>
       </details>
       <details>
         <summary>Does it only work on web pages?<span class="x" aria-hidden="true"></span></summary>

@@ -102,7 +102,7 @@ pub struct Download {
     pub url: String,
     pub size: u64,
     pub sha256: String,
-    /// The oldest version of the system it runs on (Windows 10 2004 is `10.0.19041`).
+    /// The oldest version of the system it runs on (Windows 11 is `10.0.22000`).
     pub minimum_system_version: Option<String>,
 }
 

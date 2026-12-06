@@ -551,7 +551,7 @@ fn system_version() -> Version {
     output.ok().and_then(|o| Version::parse(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
 }
 
-/// This PC's Windows, as releases name the oldest they run on (`10.0.19041`).
+/// This PC's Windows, as releases name the oldest they run on (`10.0.22000`).
 #[cfg(windows)]
 fn system_version() -> Version {
     crate::system::build_number().map_or_else(Version::default, |build| Version(10, 0, build))
