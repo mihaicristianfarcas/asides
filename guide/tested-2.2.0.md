@@ -158,13 +158,16 @@ has no desktop), and everything else over SSH.
 | A hung sound device hangs asides: its sounds play on the main thread | macOS 26 VM (its sound device) | Open: not seen on a Mac |
 | asides doesn't start on macOS 14 | macOS 14 | Releases need macOS 26 (#70) |
 
+## By the maintainer, by hand
+
+- Speaking into a microphone on Windows and on Linux: transcribed.
+- **Restart to update**, on a Mac and on Windows: the update installed, and asides reopened on it.
+
 ## Not run
 
-- Speaking into a microphone, on Windows and Linux: recordings stood in for it.
 - 2.2.0 on Windows x64 and on Linux x86_64: the checks above ran on Arm64 builds.
 - 2.2.0 on a Linux computer (#66's laptop ran its Wayland changes before the rest joined them), and
   KDE's pins, typing, shortcut and clips.
-- Restarting into an update with **Restart to update**: each update above installed on a plain quit.
 - Linux Mint, Wispr Flow itself, and the agents and terminals [What's been tested](tested.md) lists
   as not tried.
 

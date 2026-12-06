@@ -93,19 +93,19 @@ windows on screen, and pressed `Esc`, as when it was first measured
   keeps asides' tools), but its line wasn't run: `agy` 1.5.21 hangs as it starts there, even for
   `agy --version`.
 - **Transcribing**: English and Romanian recordings on a Mac and on Linux (`make e2e`,
-  `scripts/e2e-linux.sh`), and an English recording on Windows, with the default model.
+  `scripts/e2e-linux.sh`), and an English recording on Windows, with the default model. Speaking
+  into a microphone: the maintainer's, on a Mac (daily use), on Windows and on Linux.
 - **Wispr Flow**: `make e2e` joins dictations from a database laid out as Wispr Flow's history.
   Wispr Flow itself has no recorded test.
 - **Updates**: 2.1.0 updated itself to 2.1.1 as it quit, on macOS 26 (a copy dragged into
   Applications in Finder) and on Windows 11 (the installer's copy), and started as 2.1.1.
   `updates_a_real_release` downloads 0.7.3 and 0.7.4 and swaps the newer over the older on 2.2.0's
-  code. **Restart to update** wasn't tried: each update installed on a plain quit.
+  code. **Restart to update** installed an update and reopened asides on a Mac and on Windows (the
+  maintainer, by hand).
 
 ## Not tested yet
 
 - 2.2.0 on Windows x64 and Linux x86_64 (the checks ran Arm64 builds), and on a Linux computer.
-- Speaking into a microphone on Windows or Linux: recordings stood in for it. On the Windows PC the
-  headset sent silence (1.1).
 - Linux Mint; KDE's pins, typing, shortcut and clips; KDE and X11 desktops on real hardware.
 - The agents and terminals listed above as not tried.
 
