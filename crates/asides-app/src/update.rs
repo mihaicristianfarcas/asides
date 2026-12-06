@@ -574,8 +574,19 @@ fn writable(bundle: &Path) -> Result<(), String> {
             let _ = fs::remove_file(&probe);
             Ok(())
         }
+        Err(_) if translocated(folder) => Err(TRANSLOCATED.into()),
         Err(_) => Err(format!("asides can't write to {} (download it from the website instead)", paths::tilde(folder))),
     }
+}
+
+/// What a copy macOS translocated says: one opened from the disk image, or copied there other than
+/// by Finder, runs from a read-only copy of its own (App Translocation) until Finder moves it.
+const TRANSLOCATED: &str = "macOS runs this copy from a read-only place: drag asides from its disk image into Applications in Finder, and open it there";
+
+/// Whether `folder` is where macOS runs a translocated app from
+/// (`/private/var/folders/…/AppTranslocation/<id>/d`).
+fn translocated(folder: &Path) -> bool {
+    folder.components().any(|part| part.as_os_str() == "AppTranslocation")
 }
 
 fn agent(timeout: Duration) -> ureq::Agent {
@@ -1329,6 +1340,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(writable(&dir.path().join("asides.app")).is_ok());
         assert!(writable(Path::new("/System/Applications/Notes.app")).is_err());
+    }
+
+    #[test]
+    fn a_translocated_copy_says_how_to_move_it() {
+        let folder = Path::new("/private/var/folders/p7/f_99/T/AppTranslocation/58ABBFC9-CD3F/d");
+        assert!(translocated(folder));
+        assert_eq!(writable(&folder.join("asides.app")).unwrap_err(), TRANSLOCATED);
+        assert!(!translocated(Path::new("/Applications")));
     }
 
     /// The whole of an update but the restart, on a real release: download 0.7.4 from GitHub, check
