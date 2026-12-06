@@ -61,7 +61,7 @@ through them slowly enough to read), or point at the name for the list (click it
 
 | | |
 |---|---|
-| Agents | Claude Code, Codex, OpenCode, Gemini CLI, Antigravity CLI, Copilot CLI, Qwen Code, Cursor CLI, Droid, Amp, Kiro CLI, goose, Crush, Cline, Kilo Code, Auggie, Pi, Continue CLI, iFlow CLI, Mistral Vibe, Kimi Code, Letta Code and Aider. New sessions start with any of them but Amp, Crush, Cline, Kimi Code, Letta Code and Aider, which can't start with a message: start those yourself. |
+| Agents | Claude Code, Codex, OpenCode, Gemini CLI, Antigravity CLI, Copilot CLI, Qwen Code, Cursor CLI, Droid, Amp, Kiro CLI, goose, Crush, Cline, Kilo Code, Auggie, Pi, Continue CLI, iFlow CLI, Mistral Vibe, Kimi Code, Letta Code and Aider. New sessions start with any of them but Amp, Crush, Cline, Kimi Code, Letta Code and Aider, which can't start with a message: start those yourself. [Which have been tried](tested.md#agents). |
 | On a Mac | Terminal, iTerm and Ghostty (the first time, asides asks to control each: Automation), WezTerm and Diri (nothing to allow), kitty with its remote control on (`allow_remote_control yes` and `listen_on unix:/tmp/kitty` in kitty.conf). |
 | Anywhere | A pane of tmux, Zellij (0.44 or later) or GNU screen, and Neovim's terminal (0.10 or later), take text themselves: in Warp, VS Code, Zed, JetBrains' IDEs, Alacritty or any other app, run the agent in one of them. |
 - **History only**: keep it, send it later.
@@ -209,14 +209,15 @@ frozen joins the aside, where you said it.
 
 ## On Windows
 
-asides works the same on Windows 10 (2004 or later) and 11, x64 or Arm64, with these differences:
+asides works the same on Windows 11, x64 or Arm64 (Windows 10 from 2004 installs it, but is
+[untested](tested.md#systems)), with these differences:
 
 | | |
 |---|---|
 | Keys | `⌃` and `⌘` are `Ctrl`, `⌥` is `Alt`: `Ctrl+Alt+Space` opens and sends, `Ctrl+Alt+P` goes live. The pill's `?` and Keys show Windows' names. |
 | Words | A directory is a folder, as Windows says: **Choose Folder…** in the pill's list. |
 | Where it lives | `[a]` in the notification area (Windows may tuck it under `^`). The asides window is in the taskbar while it's open. |
-| Sessions | Agents in Windows Terminal, VS Code's terminal or any console: asides types into their console, as you would. In WSL too (in a Windows Terminal tab, a console window, or tmux, Zellij or screen there), with screenshots as `/mnt/c/…` paths. New sessions open in Windows Terminal, or a console window of their own. |
+| Sessions | Agents in Windows Terminal, VS Code's terminal or any console: asides types into their console, as you would ([tested](tested.md#terminals) in Windows Terminal). In WSL too (in a Windows Terminal tab, a console window, or tmux, Zellij or screen there), with screenshots as `/mnt/c/…` paths. New sessions open in Windows Terminal, or a console window of their own. |
 | Frozen | The Windows key, `Alt+Tab`, `Alt+Esc` and `Ctrl+Esc` are held back; `Ctrl+Alt+Del` still works. |
 | Permissions | Only the microphone: Settings → Privacy & security → Microphone → **Let desktop apps access your microphone**. |
 | Voice | whisper.cpp on the CPU. `keep_audio` keeps a `.wav`. |
@@ -227,13 +228,13 @@ asides works the same on Windows 10 (2004 or later) and 11, x64 or Arm64, with t
 ## On Linux
 
 asides works the same on X11 and on GNOME's and KDE's Wayland, x86_64 or Arm64, with these
-differences:
+differences ([what's been tested](tested.md#systems)):
 
 | | |
 |---|---|
 | Keys | `⌃` and `⌘` are `Ctrl`, `⌥` is `Alt`: `Ctrl+Alt+Space` opens and sends, `Ctrl+Alt+P` goes live. They're in your desktop's keyboard settings on GNOME (Custom Shortcuts) and KDE (Shortcuts). On another Wayland desktop, bind keys to `asides open` and `asides live` yourself if it doesn't offer them. |
 | Where it lives | `[a]` in the panel, where it shows status icons: KDE, Ubuntu, Cinnamon, GNOME with the AppIndicator extension. Without one, the shortcuts, the `asides` command and the launcher's window do everything. |
-| Sessions | Agents in any terminal. tmux, Zellij, screen, Neovim's terminal, Konsole and WezTerm take text themselves; kitty too with remote control on. Others go through a small helper, which where the system restricts it (Ubuntu, Arch) you allow once in setup. New sessions open in your desktop's terminal, or `[agents] terminal` in Settings. |
+| Sessions | Agents in any terminal ([tested](tested.md#terminals): tmux, screen and xterm). tmux, Zellij, screen, Neovim's terminal, Konsole and WezTerm take text themselves; kitty too with remote control on. Others go through a small helper, which where the system restricts it (Ubuntu, Arch) you allow once in setup. New sessions open in your desktop's terminal, or `[agents] terminal` in Settings. |
 | Frozen | Panels and keys aren't held back as on a Mac: `Alt+Tab` and the desktop's own shortcuts may still work. |
 | Permissions | GNOME on Wayland asks once before the first screenshot, with asides' window in front: **Allow…** by Screenshots in setup (a freeze not yet allowed opens it there). Pins name elements through AT-SPI: GTK apps always, Qt and browsers when the desktop's accessibility is on; KDE's and GNOME's Wayland tell asides nothing about windows, so otherwise a pin is a point. |
 | Clips | On Wayland they go through the desktop's screen sharing: the first clip asks which screen to share (keep **Remember this selection** checked, or each clip asks), the panel shows the screen is shared while one records, and a clip of the whole screen is the whole monitor, not just the app in front. Neither X11 nor Wayland can leave the pill out: a clip of the desktop shows it as it was when the clip started. |

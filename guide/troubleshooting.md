@@ -57,6 +57,13 @@ file, and a new release starts with few: click **More info**, then **Run anyway*
 
 ## On Linux
 
+**zypper says "Package header is not signed!"** The `.rpm` is signed with minisign (its signature is
+beside it in the release), not with an RPM key: install it with `sudo zypper install
+--allow-unsigned-rpm ./asides-linux-*.rpm`.
+
+**asides' window closes as soon as it opens.** If `asides log` says "failed to resolve font", the
+system has no fonts (a minimal install): install one, such as `dejavu-fonts` on openSUSE.
+
 **"can't type" beside a session.** Your kernel restricts the helper that types into terminals. Allow
 it in Setup (General → **Set Up Again**), which asks for your password, or run `sudo setcap
 cap_sys_ptrace+ep /usr/lib/asides/asides-keys`. An update replaces the file: allow it again. Or use
