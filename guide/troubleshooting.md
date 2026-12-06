@@ -19,7 +19,8 @@ it runs in a directory. Answer it and the aside follows.
 **asides can't see the screen.** Allow it in System Settings → Privacy & Security → Screen &
 System Audio Recording, then reopen asides: macOS's own **Quit & Reopen**, or **Reopen asides**
 beside Screen Recording in setup or Settings → General, which says **Allowed** as soon as macOS
-does.
+does. On macOS 26 the first freeze also asks whether asides may "bypass the system private window
+picker": **Allow**.
 
 **Pins only name the app.** Turn on Settings → **Name what's under each pin** and allow asides
 under Accessibility. Chrome and Electron apps build their accessibility tree on the first query,

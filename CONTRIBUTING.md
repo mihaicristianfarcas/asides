@@ -68,7 +68,8 @@ and tests fail as if asides had; two `--virtual-monitor`s and DisplayConfig's `A
 change monitors under a running asides), or `kwin_wayland --virtual --xwayland` with its fake-input
 protocol (allowed by a desktop entry naming it in `X-KDE-Wayland-Interfaces`, or
 `KWIN_WAYLAND_NO_PERMISSION_CHECKS=1`; KWin 5's Xwayland needs `-shm`, and KWin 6.8 without OpenGL
-crashes taking a screenshot), or Xvfb, a window manager and xdotool.
+crashes taking a screenshot: `sudo modprobe vgem` gives it OpenGL, with `NODEVICE_SELECT=1` for
+asides), or Xvfb, a window manager and xdotool. `scripts/smoke-linux.sh` checks an installed package.
 
 ## Before a pull request
 
