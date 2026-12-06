@@ -505,6 +505,9 @@ use `asides mcp`'s `get_aside`.
   fallback color.
 - Windows Terminal keeps a tab while any process uses its console: `asides launch` starts the agent
   and ends, so asides.exe isn't held open (an install or update could replace it).
+- A new process gets every inheritable handle of its parent's, not only the standard handles it's
+  given: the app the CLI started held the CLI's output pipe, and a script reading `asides download`
+  waited until asides quit. The CLI makes its own uninheritable first (`windows::send`).
 - Claude Code 2.1's npm shim runs `bin\claude.exe` (Bun), not a Node script (`launch.rs`).
 - Replays on Windows: GPUI reads modifiers from the thread's keyboard state (`synthetic::holding`)
   and punctuation is a key and Shift (`?` is Shift and `/`, `VkKeyScanW`); the pill is left out of
