@@ -26,8 +26,9 @@ use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersio
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetLayeredWindowAttributes, GetWindowLongW,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 use windows::core::{BOOL, HSTRING, Interface};
 
@@ -35,7 +36,7 @@ use windows::core::{BOOL, HSTRING, Interface};
 const UIA_TIMEOUT: Duration = Duration::from_millis(400);
 const ANSWER_WAIT: Duration = Duration::from_millis(700);
 /// How many ancestors to read above the element.
-const MAX_DEPTH: usize = 14;
+const MAX_DEPTH: usize = 24;
 /// A window above the others (the taskbar, an always-on-top window): macOS's layers above 0.
 const ABOVE: i64 = 25;
 
@@ -107,6 +108,9 @@ pub fn windows(without: Option<i32>) -> Vec<WindowInfo> {
                     return None;
                 }
                 let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+                if transparent(window, style) {
+                    return None;
+                }
                 let above = style & (WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0) != 0 || class(window) == "Shell_TrayWnd";
                 let app = names.entry(pid).or_insert_with(|| app_name(pid)).clone();
                 Some(WindowInfo {
@@ -128,6 +132,19 @@ unsafe fn cloaked(window: HWND) -> bool {
     // SAFETY: Windows writes the flag, its size given.
     unsafe { DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4) }.is_ok()
         && cloaked != 0
+}
+
+/// Completely see-through layered windows (`LWA_ALPHA` with alpha 0, e.g. invisible helper windows).
+unsafe fn transparent(window: HWND, style: u32) -> bool {
+    if style & WS_EX_LAYERED.0 == 0 {
+        return false;
+    }
+    let mut alpha = 255u8;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+    // SAFETY: plain query; fails for per-pixel layered windows, which aren't skipped.
+    unsafe { GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut flags)) }.is_ok()
+        && flags.contains(LWA_ALPHA)
+        && alpha == 0
 }
 
 unsafe fn title(window: HWND) -> Option<String> {
@@ -294,41 +311,74 @@ pub fn element_at(handle: isize, x: f64, y: f64) -> Vec<Node> {
     with_automation(move |automation| nodes_at(automation, &monitors, handle, at)).unwrap_or_default()
 }
 
-/// How deep the search for the element under a point goes, and how many of an element's children
-/// it looks at.
+/// How deep the search for the element under a point goes, how many containers it expands, and
+/// how many of an element's children it looks at.
 const MAX_SEARCH: usize = 48;
+const MAX_VISITS: usize = 64;
 const MAX_CHILDREN: i32 = 2000;
 
-/// The innermost element of window `handle` at `at`: from the window down, at each level the
-/// smallest child the point is in (UI Automation's own `ElementFromPoint` would find asides' frozen
-/// screen, over everything). Each level's children and their frames come in one call.
+/// The innermost element of window `handle` at `at`: from the window down, descending into children
+/// that contain `at` (smallest first, backtracking past sibling panes that hold nothing — Chromium
+/// and Electron put a full-window `Intermediate D3D Window` beside `BrowserRootView`). UI
+/// Automation's own `ElementFromPoint` would find asides' frozen screen, over everything. Each
+/// level's children and their frames come in one call.
 unsafe fn element_under(automation: &IUIAutomation, handle: isize, at: POINT) -> Option<IUIAutomationElement> {
+    unsafe fn descend(
+        current: &IUIAutomationElement,
+        depth: usize,
+        at: POINT,
+        condition: &IUIAutomationCondition,
+        cache: &IUIAutomationCacheRequest,
+        visits: &mut usize,
+        best: &mut (i64, usize, IUIAutomationElement),
+    ) {
+        if depth >= MAX_SEARCH || *visits >= MAX_VISITS {
+            return;
+        }
+        *visits += 1;
+        // SAFETY: COM calls on this apartment's objects.
+        let Ok(children) = (unsafe { current.FindAllBuildCache(TreeScope_Children, condition, cache) }) else {
+            return;
+        };
+        let count = unsafe { children.Length() }.unwrap_or(0).min(MAX_CHILDREN);
+        let mut hits: Vec<(i64, IUIAutomationElement)> = Vec::new();
+        for i in 0..count {
+            let Ok(child) = (unsafe { children.GetElement(i) }) else { continue };
+            let Ok(r) = (unsafe { child.CachedBoundingRectangle() }) else { continue };
+            let inside = at.x >= r.left && at.x < r.right && at.y >= r.top && at.y < r.bottom;
+            let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+            if inside && area > 0 {
+                hits.push((area, child));
+            }
+        }
+        hits.sort_by_key(|(area, _)| *area);
+        for (area, child) in hits {
+            if area < best.0 || (area == best.0 && depth + 1 > best.1) {
+                *best = (area, depth + 1, child.clone());
+            }
+            unsafe { descend(&child, depth + 1, at, condition, cache, visits, best) };
+            if *visits >= MAX_VISITS {
+                break;
+            }
+        }
+    }
     // SAFETY: COM calls on this apartment's objects.
     unsafe {
         let window = HWND(handle as *mut core::ffi::c_void);
-        let mut current = automation.ElementFromHandle(window).ok()?;
+        let root = automation.ElementFromHandle(window).ok()?;
         let cache = automation.CreateCacheRequest().ok()?;
         cache.AddProperty(UIA_BoundingRectanglePropertyId).ok()?;
         let condition = automation.ControlViewCondition().ok()?;
-        for _ in 0..MAX_SEARCH {
-            let Ok(children) = current.FindAllBuildCache(TreeScope_Children, &condition, &cache) else { break };
-            let count = children.Length().unwrap_or(0).min(MAX_CHILDREN);
-            let mut best: Option<(i64, IUIAutomationElement)> = None;
-            for i in 0..count {
-                let Ok(child) = children.GetElement(i) else { continue };
-                let Ok(r) = child.CachedBoundingRectangle() else { continue };
-                let inside = at.x >= r.left && at.x < r.right && at.y >= r.top && at.y < r.bottom;
-                let area = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
-                if inside && best.as_ref().is_none_or(|(a, _)| area < *a) {
-                    best = Some((area, child));
-                }
-            }
-            match best {
-                Some((_, child)) => current = child,
-                None => break,
-            }
-        }
-        Some(current)
+        let root_area = root
+            .CurrentBoundingRectangle()
+            .ok()
+            .map(|r| (r.right - r.left).max(0) as i64 * (r.bottom - r.top).max(0) as i64)
+            .filter(|&a| a > 0)
+            .unwrap_or(i64::MAX);
+        let mut visits = 0;
+        let mut best = (root_area, 0, root.clone());
+        descend(&root, 0, at, &condition, &cache, &mut visits, &mut best);
+        Some(best.2)
     }
 }
 
