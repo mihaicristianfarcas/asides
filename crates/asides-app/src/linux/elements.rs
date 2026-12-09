@@ -187,7 +187,7 @@ fn info(
         .or_else(|| text(AtomEnum::WM_NAME.into(), AtomEnum::STRING.into()));
     // `WM_CLASS` is an instance and a class, each nul-terminated: the class names the app.
     let class = text(AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into())
-        .and_then(|c| c.split('\0').rfind(|p| !p.is_empty()).map(String::from));
+        .and_then(|c| c.split('\0').rfind(|p| !p.is_empty()).map(app_class).map(String::from));
     WindowInfo {
         pid,
         app: class.unwrap_or_else(|| system::app_name(pid)),
@@ -196,6 +196,15 @@ fn info(
         layer,
         id: window,
     }
+}
+
+/// Ubuntu Snap apps set `WM_CLASS` to `<name>_<name>` (e.g. `firefox_firefox`): drop the repeat.
+fn app_class(raw: &str) -> &str {
+    let mid = raw.len() / 2;
+    if mid > 0 && raw.len() == mid * 2 + 1 && raw.as_bytes()[mid] == b'_' && raw[..mid] == raw[mid + 1..] {
+        return &raw[..mid];
+    }
+    raw
 }
 
 /// The frontmost window at a point: an app's own window if there is one, else anything (a panel).
@@ -554,6 +563,18 @@ mod tests {
         assert_eq!(role("spin button", None), "AXIncrementor");
         assert_eq!(role("panel", None), "AXGroup");
         assert_eq!(role("frame", None), "AXWindow");
+    }
+
+    #[test]
+    fn cleans_snap_repeated_wm_class() {
+        assert_eq!(app_class("firefox_firefox"), "firefox");
+        assert_eq!(app_class("foo_bar_foo_bar"), "foo_bar");
+        assert_eq!(app_class("Firefox"), "Firefox");
+        assert_eq!(app_class("gnome-terminal-server"), "gnome-terminal-server");
+        assert_eq!(app_class("my_app"), "my_app");
+        assert_eq!(app_class("a_b"), "a_b");
+        assert_eq!(app_class("_"), "_");
+        assert_eq!(app_class(""), "");
     }
 
     #[test]
