@@ -218,6 +218,9 @@ has no desktop), and everything else over SSH.
 | New Console sessions started via `asides launch` weren't discovered after the launcher exited | Windows Console | Fixed in `sessions_windows.rs` (`console_of` and `in_front`) |
 | Unthrottled `follow_now` redraw loop (and unfiltered WinEvent/1000 Hz mouse wakeups) tripped the 1000/s overlay clock spin guard | Windows | Fixed in `overlay/src/{ui,windows,win/native}.rs` |
 | Settings "Let agents look again" copy said "menu bar" on Windows/Linux | Windows, Linux | Fixed in `overlay/src/window.rs` |
+| Clean exit (status 0) of the standby overlay on logout was logged as a problem in `asides status` | Linux (and all) | Fixed in `asides-app/src/main.rs` (`log::write` on exit 0) |
+| Ubuntu Snap apps set `WM_CLASS` to `<name>_<name>` (e.g. `firefox_firefox`) | Ubuntu (X11) | Fixed in `linux/elements.rs` (`app_class`) |
+| Unused `zip` dependency in `asides-core` warned on Rust 1.100 | All | Removed from `crates/asides-core/Cargo.toml` |
 
 ## By the maintainer, by hand
 
