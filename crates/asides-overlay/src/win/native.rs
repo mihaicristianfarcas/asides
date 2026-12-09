@@ -18,7 +18,7 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 
 use asides_core::display::{self, Monitor};
 use asides_core::inspect::PtRect;
@@ -693,22 +693,43 @@ thread_local! {
 
 /// Whether the pointer's moves matter (`on_system_changes`).
 static POINTER_WATCHED: AtomicBool = AtomicBool::new(false);
+/// Last tick count (ms) a mouse move woke the clock: high-rate mice (1000 Hz+) don't wake it on
+/// every packet.
+static LAST_MOUSE_WAKE: AtomicU64 = AtomicU64::new(0);
 
 /// Calls `changed` when Windows says what the overlay waits on may have changed: one of its windows
 /// showed or hid, an app came to the front, or the pointer moved while `watch_pointer` asks.
 pub fn on_system_changes(changed: fn()) {
     CHANGED.with(|c| c.set(Some(changed)));
-    unsafe extern "system" fn event(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    unsafe extern "system" fn event(
+        _: HWINEVENTHOOK,
+        kind: u32,
+        _: HWND,
+        id_object: i32,
+        id_child: i32,
+        _: u32,
+        _: u32,
+    ) {
+        if kind != EVENT_SYSTEM_FOREGROUND && (id_object != OBJID_WINDOW.0 || id_child != 0) {
+            return;
+        }
         if let Some(changed) = CHANGED.with(Cell::get) {
             changed();
         }
     }
     unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code == HC_ACTION as i32
+            && wparam.0 as u32 == WM_MOUSEMOVE
             && POINTER_WATCHED.load(Ordering::Relaxed)
             && let Some(changed) = CHANGED.with(Cell::get)
         {
-            changed();
+            // SAFETY: a plain clock query.
+            let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
+            let last = LAST_MOUSE_WAKE.load(Ordering::Relaxed);
+            if now.saturating_sub(last) >= 8 {
+                LAST_MOUSE_WAKE.store(now, Ordering::Relaxed);
+                changed();
+            }
         }
         // SAFETY: the next hook gets what this one passes on.
         unsafe { CallNextHookEx(None, code, wparam, lparam) }

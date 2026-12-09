@@ -309,6 +309,9 @@ pub struct Overlay {
     target_switched: Option<Instant>,
     /// The pill's window is asked to follow the pill at once (`windows::follow_now`).
     pub following: bool,
+    /// `windows::follow_now` is drawing the pill right now: don't schedule another animation step
+    /// from inside that draw (let `request_animation_frame` pace it to the display).
+    pub drawing_follow: bool,
     /// On the pill, where the aside goes (Tab, the list) and the tool (none for Annotate, or
     /// live; the gap before it included): their widths ease to what they show, the pill's with
     /// them. Each step shows as the pill's window follows (`take_next`), which takes the pill's
@@ -517,6 +520,7 @@ impl Overlay {
             toast_shown: None,
             target_switched: None,
             following: false,
+            drawing_follow: false,
             label: Slot::new(spec.targets.label(spec.targets.chosen.as_ref()).into()),
             badge: Slot::empty(),
             notes: [None, None, None, None],
@@ -1109,8 +1113,13 @@ impl Overlay {
         let fits = self.glass_shapes.as_ref().is_some_and(|(_, (w, h))| {
             (w - size(bounds.size.width)).abs() < 0.5 && (h - size(bounds.size.height)).abs() < 0.5
         });
-        let fading = (self.list.shown(), self.keys_sheet.shown()) != self.glass_fades;
-        (self.pill_moving() || !self.pill_fits() || !fits || fading || self.toast_waits) && self.shown.is_some()
+        // Only macOS blurs glass shapes behind the fading list and keys sheet.
+        let fading = cfg!(target_os = "macos") && (self.list.shown(), self.keys_sheet.shown()) != self.glass_fades;
+        // Drawn by `follow_now` itself: let `ToolbarView`'s `request_animation_frame` pace the
+        // next animation step instead of re-entering `follow_now` immediately (on platforms whose
+        // `draw_now` doesn't wait for vsync, re-entering spins thousands of times a second).
+        let animating = !self.drawing_follow && (self.pill_moving() || fading);
+        (animating || !self.pill_fits() || !fits || self.toast_waits) && self.shown.is_some()
     }
 
     /// The tool whose name the pill shows: none for Annotate, or live.
@@ -2136,13 +2145,15 @@ impl Overlay {
         let space = self.space_hold.map(|(since, talking)| (since.elapsed().as_millis(), talking));
         format!(
             "card {card:?}, Space held {space:?}, talking {}, recording {:?}, toast {}, awaiting {:?}, pointing {:?}, \
-             list {}, live {}",
+             list {}, help {}, closing {}, live {}",
             self.talking,
             self.recording.map(|(seconds, _)| seconds),
             self.toast.is_some(),
             self.awaiting.map(|(key, _)| key),
             self.pointing,
             self.list.is_open(),
+            self.help,
+            self.closing,
             self.live,
         )
     }

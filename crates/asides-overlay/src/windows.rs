@@ -792,6 +792,7 @@ fn follow_now_inside(overlay: &Entity<Overlay>, cx: &mut AsyncApp) {
         Followed::default()
     });
     let views = cx.update(|cx| {
+        overlay.update(cx, |o, _| o.drawing_follow = true);
         let o = overlay.read(cx);
         let toolbar = o.toolbar_window.as_ref().map(|t| t.view);
         let frozen = o.shown == Some(false) && o.handoff.is_none();
@@ -801,6 +802,7 @@ fn follow_now_inside(overlay: &Entity<Overlay>, cx: &mut AsyncApp) {
         toolbar.into_iter().chain(screens.into_iter().flatten()).chain(notes).collect::<Vec<usize>>()
     });
     draw_now(&views.unwrap_or_default(), cx);
+    let _ = cx.update(|cx| overlay.update(cx, |o, _| o.drawing_follow = false));
 }
 
 /// What following the pill did: whether what goes with it moved, and the pill's window when it
