@@ -12,11 +12,11 @@ run there.
 
 | System | How it was checked | Result |
 |---|---|---|
-| macOS 27.2.1, Apple silicon (an M4 Pro MacBook Pro) | The maintainer's daily use, and `make e2e`: 82 checks through the installed app (transcribing, measuring, pins, sending to agents, copying, the MCP server) | Works |
+| macOS 27.2.1, Apple silicon (an M4 Pro MacBook Pro) | The maintainer's daily use, and `make e2e` with `E2E_AGENTS=1` (transcribing, measuring, pins, sending to Claude Code, Codex and Antigravity CLI, copying, the MCP server) | Works |
 | macOS 26.6, Apple silicon (a VM) | `scripts/e2e.sh`: 65 checks through the installed app, sending into Terminal and screen; setup's permissions allowed and asides reopened; a freeze, a pin and a note; 2.1.0 updating itself to 2.1.1; Homebrew's install | Works |
-| Windows 11 25H2, x64 (a PC) | 1.1 ([#22](https://github.com/mihaicristianfarcas/asides/pull/22)): a recording transcribed, pins named through UI Automation | Worked; 2.2.0 not run |
+| Windows 11 26H2 (26300), x64 (a PC, Ryzen 7 5700X, RTX 3070 Ti) | The x64 installer over a running 2.1.1 copy and uninstaller while running; asides window with DWM acrylic (dark and light); freezing, taking keyboard without a click, Edge UI Automation (name, selector, URL), Looking Again, screen and pin-area clips, transcribing `medium.en`, measuring, follow-ups, `asides://copy`, the MCP server; real Claude Code in Windows Terminal, Console, and New Session in both | Works |
 | Windows 11 24H2, Arm64 (a VM) | The installer over a running copy; a freeze, a pin and a note sent into a stand-in agent in Windows Terminal; a recording transcribed and sent; 2.1.0 updating itself to 2.1.1. Before: Claude Code and Codex (1.1, [#22](https://github.com/mihaicristianfarcas/asides/pull/22)), clips (2.0, [#51](https://github.com/mihaicristianfarcas/asides/pull/51)) | Works |
-| Windows 11 with WSL 2.7 (Ubuntu 26.04) | 2.0 ([#54](https://github.com/mihaicristianfarcas/asides/pull/54)) and 2.1.1 ([#64](https://github.com/mihaicristianfarcas/asides/pull/64)): agents in WSL | Worked; 2.2.0 not run |
+| Windows 11 26H2 with WSL 2.7.8 (Ubuntu 26.04) | Real Claude Code in a Windows Terminal tab, a Console window and `tmux` (transcripts and screenshots), plus a stand-in agent in GNU `screen` | Works |
 | Ubuntu 24.04, Arm64 (a VM) | `scripts/e2e-linux.sh` on an X11 display (Xvfb): 34 checks, sending into tmux, and into xterm through the helper. The same 34 passed on headless GNOME Shell (Wayland) in 1.1 ([#23](https://github.com/mihaicristianfarcas/asides/pull/23)) | Works |
 | Ubuntu 24.04.5, GNOME 46 on Wayland, x86_64 (a laptop) | A `.deb` of 2.2.0's Wayland changes, before the rest of 2.2.0 joined them ([#66](https://github.com/mihaicristianfarcas/asides/pull/66)): real keyboard and mouse, the window, clips through screen sharing | Worked |
 | Debian 13, Arm64 (a VM) | The `.deb` installed with `apt`: asides started, froze the screen (X11) and quit | Works |
@@ -41,9 +41,9 @@ new one.
 
 | Agent | Where | How it was checked |
 |---|---|---|
-| Claude Code | tmux and screen on a Mac (`make e2e`); Diri and Ghostty (daily use); Windows Terminal (1.1) and WSL (2.0) | Its transcript: the text, with the screenshot attached as a picture |
+| Claude Code | tmux and screen on a Mac (`make e2e`); Diri and Ghostty (daily use); Windows Terminal, Console, New Session and WSL (WT, Console, tmux) on Windows 11 x64 | Its transcript: the text, with the screenshot attached as a picture |
 | Codex | tmux on a Mac (`make e2e`); Windows Terminal (1.1) and WSL (2.0) | Its rollout: the text, with the screenshot's path |
-| Antigravity CLI | Ghostty and Diri (daily use); tmux, screen, Diri, Windows Terminal and WSL (2.1.1, [#64](https://github.com/mihaicristianfarcas/asides/pull/64)) | Its history |
+| Antigravity CLI | tmux and screen on a Mac (`make e2e`, `agy` 1.5.21); Ghostty and Diri (daily use); Windows Terminal and WSL (2.1.1, [#64](https://github.com/mihaicristianfarcas/asides/pull/64)) | Its history: the text, with the screenshot attached as a picture |
 | OpenCode | Diri (daily use) | The maintainer's own asides, in their history |
 | Gemini CLI, Qwen Code, Kilo Code, Crush, goose, Continue CLI, Mistral Vibe, iFlow CLI, Cline, Aider | tmux on a Mac | Its screen: the aside arrived as one message, the text with the screenshot's path, and was sent |
 | Pi | tmux on a Mac ([#71](https://github.com/mihaicristianfarcas/asides/pull/71)) | The same |
@@ -66,12 +66,12 @@ each agent showed it as the user's message, then failed to reach its API, as it 
 | Where | 2.2.0 | Before 2.2.0 |
 |---|---|---|
 | Mac | Diri, tmux, GNU screen 4.0 and Neovim's terminal (`make e2e`); Terminal (`scripts/e2e.sh` on macOS 26); Ghostty (daily use) | iTerm 3.7.7, WezTerm, kitty and Zellij 0.46 (2.0, [#54](https://github.com/mihaicristianfarcas/asides/pull/54)) |
-| Windows | Windows Terminal (a stand-in agent) | Windows Terminal (1.1 and 2.1.1); WSL in a Windows Terminal tab, a console window and tmux (2.0) |
+| Windows | Windows Terminal, Console (`conhost.exe`), New Session in both, and WSL 2.7.8 (Windows Terminal tab, Console window, tmux and GNU screen) | Windows Terminal (1.1 and 2.1.1); WSL (2.0) |
 | Linux | tmux, and xterm through the helper | GNU screen 4.9 and 5.0 (2.0) |
 
 No recorded check: Warp, VS Code, Zed, JetBrains' IDEs and Alacritty, where asides
 types into tmux, Zellij or screen running in them; Konsole, GNOME Terminal and other Linux terminals;
-VS Code's terminal and a console window on Windows.
+VS Code's terminal on Windows.
 
 ## Opening
 
@@ -87,11 +87,10 @@ windows on screen, and pressed `Esc`, as when it was first measured
   has a minisign signature beside it (the x64 installer's checked with `minisign -V`). On Windows,
   `Get-AuthenticodeSignature` calls 2.1.0's Arm64 installer Valid, signed with Certum's certificate
   for "Open Source Developer Farcaș Mihai-Cristian".
-- **The MCP server**: the website's lines for Claude Code and Gemini CLI added it, and both
-  connected. Codex's and Copilot CLI's added it, but whether they connect wasn't checked;
-  OpenCode's wrote its settings. Antigravity CLI has connected to it on the maintainer's Mac (it
-  keeps asides' tools), but its line wasn't run: `agy` 1.5.21 hangs as it starts there, even for
-  `agy --version`.
+- **The MCP server**: the website's lines for Claude Code, Gemini CLI, Codex (`0.168.0`) and
+  Antigravity CLI (`1.5.21`) added it, and all four connected (`initialize` and `tools/list`).
+  Copilot CLI's added it (connection unchecked); OpenCode's wrote its settings. Also checked directly
+  over stdio on Windows x64 (`asides.exe mcp`).
 - **Transcribing**: English and Romanian recordings on a Mac and on Linux (`make e2e`,
   `scripts/e2e-linux.sh`), and an English recording on Windows, with the default model. Speaking
   into a microphone: the maintainer's, on a Mac (daily use), on Windows and on Linux.
@@ -105,7 +104,7 @@ windows on screen, and pressed `Esc`, as when it was first measured
 
 ## Not tested yet
 
-- 2.2.0 on Windows x64 and Linux x86_64 (the checks ran Arm64 builds), and on a Linux computer.
+- 2.2.0 on Linux x86_64 and on a Linux computer (the Linux checks ran Arm64 builds in VMs).
 - Linux Mint; KDE's pins, typing, shortcut and clips; KDE and X11 desktops on real hardware.
 - The agents and terminals listed above as not tried.
 

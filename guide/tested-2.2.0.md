@@ -20,17 +20,21 @@ PKGBUILD's font on Arch. The message for a translocated Mac copy has only its un
 | The Mac | MacBook Pro 14-inch, M4 Pro, macOS 27.2.1 (26B131), its built-in display | – |
 | macOS 26 VM | macOS 26.6.2 (25G83), 4 cores, 6 GB, no sound device | tart 2.42.0, Cirrus Labs' `macos-tahoe-vanilla` image |
 | macOS 14 VM | macOS 14.8.7 | tart, `macos-sonoma-vanilla` |
+| Windows PC | Windows 11 Pro 26H2 (26300), x64, Ryzen 7 5700X, RTX 3070 Ti, 2560×1440 @ 143 Hz, WSL 2.7.8 (Ubuntu 26.04) | Real hardware (interactive Session 1 via scheduled task, and SSH) |
 | Windows VM | Windows 11 Pro 24H2 (26100), Arm64, 6 cores, 6 GB, no GPU, no sound device | UTM (QEMU on Hypervisor.framework), installed unattended |
 | Linux VMs | Ubuntu 24.04, Debian 13, Fedora 44 (with KDE Plasma 6.8.2), openSUSE Leap 16.1, all Arm64 | Lima (Virtualization.framework) |
 | Arch container | Arch Linux ARM, Mesa 26.3.1 | Podman, in the Ubuntu VM |
 
 ## On the Mac
 
-- **`make e2e`**, with `E2E_AGENTS=1`: 82 checks passed, 0 failed. Transcribing English and
-  Romanian recordings, measuring, pins, follow-ups, sending to a stand-in agent in Diri, tmux, GNU
-  screen 4.0 and Neovim's terminal, and to real Claude Code and Codex with no network (their
-  transcripts say what arrived), copying, the MCP server. Antigravity CLI was left out: `agy`
-  1.5.21 hangs as it starts there, even for `agy --version`.
+- **`make e2e`**, with `E2E_AGENTS=1`: passed with 0 failures (re-run 9 December 2026). Transcribing
+  English and Romanian recordings, measuring, pins, follow-ups, sending to a stand-in agent in Diri,
+  Terminal, tmux, GNU screen 4.0 and Neovim's terminal, and to real Claude Code (tmux and screen),
+  Codex (tmux) and Antigravity CLI 1.5.21 (tmux and screen) with no network (their transcripts and
+  history say what arrived), copying, and the MCP server.
+- **The MCP server** (re-checked 9 December 2026): Codex 0.168.0 (`codex mcp add asides -- asides
+  mcp`) and Antigravity CLI 1.5.21 (`agy mcp add asides asides mcp`) both spawned `asides mcp` and
+  completed `initialize` and `tools/list`.
 - **Opening**: a program pressed `⌃⌥Space` 10 times, each time waiting until asides' full-screen
   window was in the system's list of windows on screen, then pressed `Esc`. Median 104 ms (94 to
   115 ms); 140 ms for the first opening after asides started.
@@ -91,6 +95,32 @@ first. The VM's screen was driven through tart's VNC server, and everything else
 
 The 2.1.1 release, and the candidate built for macOS 14, both closed as they started: dyld found no
 `MTLResidencySetDescriptor`, a Metal class macOS 15 added. Releases now need macOS 26 (#70).
+
+## On the Windows PC (9 December 2026)
+
+- **Building and unit tests**: `cargo clippy --workspace --all-targets --features
+  asides-app/dev-hooks -- -D warnings` (0 warnings on Rust 1.96), `cargo test --workspace` (all
+  passed), plus hardware `--ignored` tests (`captures_every_screen`, `prints_the_place_in_front`,
+  `records_an_area`). `scripts\package-windows.ps1` built `asides-2.1.1-windows-x64.zip` and
+  `asides-2.1.1-windows-x64-setup.exe`; verified `ggml-cpu.vcxproj` compiles with `/O2`
+  (`MaxSpeed`), `/MT` (`MultiThreaded`), `AVX2`, and `GGML_NATIVE=OFF`.
+- **Installer and uninstaller** (17/17 passed): silent install over a running 2.1.1 copy (hashes
+  verified), `HKCU\Environment\Path`, `asides://` registration, `Open at login` toggle
+  (`HKCU\...\Run\asides`), and `unins000.exe /VERYSILENT` while running (stopped app, removed
+  install dir, PATH, URL scheme and Run entry, preserved `%LOCALAPPDATA%\asides` and `~/.asides`).
+- **Features and GPU UI** (36/36 passed): asides window rendered with DWM acrylic in dark and light
+  mode on the RTX 3070 Ti; pipe fix (`asides open | Out-String`, 17 ms); freeze taking keyboard
+  without click, pill animations and Esc closing with 0 overlay clock spins; `medium.en`
+  transcribing English in 7.5–7.9 s; scripted Measure/Pins/Arrows/Shot/R/Undo/Redo and `asides
+  measure`; real freeze + Edge UI Automation naming `button "Save Changes"` (`#save-btn.primary.cta`
+  and page URL); `asides look 1` succeeding and refused while open; real screen clip (8 frames) and
+  pin-area clip (8 frames) over animated Edge; `asides://copy` (Markdown + HTML); `asides.exe mcp`
+  over stdio (4 read-only tools, inline image, `measure_image`).
+- **Terminals and WSL 2.7.8 (Ubuntu 26.04)** (32/32 passed): real Claude Code (`2.1.287`) in Windows
+  Terminal, Console (`conhost.exe`), and New Session in both (verified transcripts and screenshots);
+  stand-in wire-bytes check in Console; real Claude Code (`2.1.285`) in WSL via Windows Terminal
+  tab, Console window and `tmux` (verified transcripts and `/mnt/c` screenshots); stand-in in WSL
+  GNU `screen` (verified `/mnt/c` path, bracketed paste and Return).
 
 ## In the Windows VM
 
@@ -157,6 +187,11 @@ has no desktop), and everything else over SSH.
 | A copy opened from the disk image can't update, and said to download it again | Mac | Its message says what to do (#71) |
 | A hung sound device hangs asides: its sounds play on the main thread | macOS 26 VM (its sound device) | Open: not seen on a Mac |
 | asides doesn't start on macOS 14 | macOS 14 | Releases need macOS 26 (#70) |
+| `cmake-rs` dropped `/O2` on MSVC, leaving `whisper.cpp` unoptimized (>90 s for `medium.en`) and `GGML_NATIVE=ON` | Windows x64 | Fixed in `scripts/package-windows.ps1` (`medium.en` now 7.5 s) |
+| UI Automation greedy descent stopped at Chromium's empty `Intermediate D3D Window` pane instead of the element under the pin | Windows (Edge/Chromium) | Fixed: bounded DFS in `windows/elements.rs`, plus skipping alpha-0 layered windows |
+| New Console sessions started via `asides launch` weren't discovered after the launcher exited | Windows Console | Fixed in `sessions_windows.rs` (`console_of` and `in_front`) |
+| Unthrottled `follow_now` redraw loop (and unfiltered WinEvent/1000 Hz mouse wakeups) tripped the 1000/s overlay clock spin guard | Windows | Fixed in `overlay/src/{ui,windows,win/native}.rs` |
+| Settings "Let agents look again" copy said "menu bar" on Windows/Linux | Windows, Linux | Fixed in `overlay/src/window.rs` |
 
 ## By the maintainer, by hand
 
@@ -165,9 +200,8 @@ has no desktop), and everything else over SSH.
 
 ## Not run
 
-- 2.2.0 on Windows x64 and on Linux x86_64: the checks above ran on Arm64 builds.
-- 2.2.0 on a Linux computer (#66's laptop ran its Wayland changes before the rest joined them), and
-  KDE's pins, typing, shortcut and clips.
+- 2.2.0 on Linux x86_64 and on a Linux computer (#66's laptop ran its Wayland changes before the
+  rest joined them), and KDE's pins, typing, shortcut and clips.
 - Linux Mint, Wispr Flow itself, and the agents and terminals [What's been tested](tested.md) lists
   as not tried.
 
