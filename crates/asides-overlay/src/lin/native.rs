@@ -102,9 +102,10 @@ fn atom(server: &Server, name: &[u8]) -> Option<Atom> {
     server.connection.intern_atom(false, name).ok()?.reply().ok().map(|r| r.atom)
 }
 
-/// The asides window has no glass here: nothing would blur behind it.
+/// Transparent so client-side decorations (rounded corners and drop shadow) composite cleanly on
+/// both X11 and Wayland; `framed` paints the window's own body opaque.
 pub fn window_glass() -> gpui::WindowBackgroundAppearance {
-    gpui::WindowBackgroundAppearance::Opaque
+    gpui::WindowBackgroundAppearance::Transparent
 }
 
 /// Windows': Linux's caption buttons are icons.
@@ -668,17 +669,24 @@ pub fn keep_corner(_pointer: usize, _sides: (bool, bool)) {}
 /// Moves and resizes the window.
 pub fn set_frame(pointer: usize, frame: PtRect) {
     let Some(server) = server() else { return };
-    let shown = {
+    let (shown, resized) = {
         let mut places = places().lock().unwrap();
         let Some(place) = places.get_mut(&pointer) else { return };
+        let resized =
+            (place.frame.width - frame.width).abs() >= 0.5 || (place.frame.height - frame.height).abs() >= 0.5;
         place.frame = frame;
-        place.shown
+        (place.shown, resized)
     };
     let (x, y, w, h) = pixels(frame);
     let (x, y) = if shown { (x, y) } else { (AWAY, AWAY) };
     let aux = ConfigureWindowAux::new().x(x).y(y).width(w.max(1) as u32).height(h.max(1) as u32);
     let _ = server.connection.configure_window(pointer as u32, &aux);
     let _ = server.connection.flush();
+    // Wait for the X server to apply a resize so `draw_now` sees the new geometry on its first
+    // frame instead of presenting the old swapchain size.
+    if resized {
+        let _ = server.connection.get_geometry(pointer as u32).map(|c| c.reply());
+    }
 }
 
 /// Tells the window where the pointer is now (it moved while the window was hidden): X11 says so only
@@ -931,12 +939,20 @@ pub fn on_system_changes(changed: fn()) {
         let known: Vec<usize> = places().lock().unwrap().keys().copied().collect();
         known.into_iter().for_each(|id| watch_window(id as u32));
         let _ = connection.flush();
+        let mut last_motion = std::time::Instant::now() - std::time::Duration::from_millis(8);
         while let Ok(event) = connection.wait_for_event() {
             use x11rb::protocol::Event;
             match event {
                 Event::EnterNotify(_) => POINTER_INSIDE.store(true, Ordering::Relaxed),
                 Event::LeaveNotify(_) => POINTER_INSIDE.store(false, Ordering::Relaxed),
-                Event::XinputRawMotion(_) if !POINTER_WATCHED.load(Ordering::Relaxed) => continue,
+                Event::XinputRawMotion(_) => {
+                    if !POINTER_WATCHED.load(Ordering::Relaxed)
+                        || last_motion.elapsed() < std::time::Duration::from_millis(8)
+                    {
+                        continue;
+                    }
+                    last_motion = std::time::Instant::now();
+                }
                 _ => {}
             }
             changed();

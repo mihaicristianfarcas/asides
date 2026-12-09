@@ -194,16 +194,18 @@ fn lerp(a: Bounds<Pixels>, b: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
     )
 }
 
-/// What fades in as it opens and out as it closes: open or not, and since when.
+/// What fades in as it opens and out as it closes: open or not, where it started from, and since
+/// when. Reversing mid-fade starts from where it currently is instead of snapping to 0 or 1.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Fade {
     open: bool,
+    from: f32,
     since: Option<Instant>,
 }
 
 impl Fade {
     pub fn new(open: bool) -> Fade {
-        Fade { open, since: None }
+        Fade { open, from: if open { 1.0 } else { 0.0 }, since: None }
     }
 
     pub fn is_open(&self) -> bool {
@@ -212,13 +214,15 @@ impl Fade {
 
     pub fn set(&mut self, open: bool) {
         if self.open != open {
-            *self = Fade { open, since: Some(Instant::now()) };
+            *self = Fade { open, from: self.shown(), since: Some(Instant::now()) };
         }
     }
 
     /// Still fading: draw it again next frame.
     pub fn moving(&self) -> bool {
-        self.since.is_some_and(|since| since.elapsed() < FADE)
+        let Some(since) = self.since else { return false };
+        let distance = (if self.open { 1.0 } else { 0.0 } - self.from).abs();
+        distance > f32::EPSILON && since.elapsed().as_secs_f32() < FADE.as_secs_f32() * distance
     }
 
     /// How much of it shows, 0 to 1.
@@ -228,8 +232,14 @@ impl Fade {
 
     /// How much of it shows, 0 to 1, fading in that `part` of the time.
     fn shown_within(&self, part: f32) -> f32 {
-        let t = self.since.map_or(1.0, |since| since.elapsed().as_secs_f32() / (FADE.as_secs_f32() * part));
-        if self.open { ease(t) } else { 1.0 - ease(t) }
+        let target = if self.open { 1.0 } else { 0.0 };
+        let Some(since) = self.since else { return target };
+        let distance = (target - self.from).abs();
+        if distance <= f32::EPSILON {
+            return target;
+        }
+        let t = since.elapsed().as_secs_f32() / (FADE.as_secs_f32() * part * distance);
+        self.from + (target - self.from) * ease(t)
     }
 }
 
@@ -1873,11 +1883,13 @@ pub fn kbd(keys: impl Into<SharedString>, t: Theme) -> Div {
         .child(keys.into())
 }
 
-/// A page's own strip along the title bar, its actions at the right.
-pub fn toolbar_row(leading: Option<AnyElement>, trailing: Vec<AnyElement>) -> Div {
+/// A page's own strip along the title bar, its actions at the right. Under a window's own title
+/// bar (`under_title_bar`: Windows, or Linux drawing its own frame), it sits snugger and its empty
+/// middle drags the window too.
+pub fn toolbar_row(leading: Option<AnyElement>, trailing: Vec<AnyElement>, under_title_bar: bool) -> Div {
     div()
         .flex_none()
-        .h(px(Metrics::TOOLBAR))
+        .h(px(if under_title_bar { 36. } else { Metrics::TOOLBAR }))
         .px(px(14.))
         .flex()
         .items_center()
@@ -1886,13 +1898,33 @@ pub fn toolbar_row(leading: Option<AnyElement>, trailing: Vec<AnyElement>) -> Di
         // Short of room, the actions give way (their selects, `Select::shrinks_to`), not what leads.
         .child(div().flex_none().flex().items_center().children(leading))
         // The room between moves the window, as the strip above does (a Mac's title bar does).
-        .when(cfg!(not(target_os = "macos")), |d| d.child(drag_area().flex_1().h_full()))
+        .when(under_title_bar, |d| d.child(drag_area().flex_1().h_full()))
         .child(div().flex_shrink().min_w_0().flex().items_center().gap(px(6.)).children(trailing))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fade_reverses_from_where_it_is() {
+        let mut fade = Fade::new(false);
+        assert_eq!(fade.shown(), 0.0);
+        // Opening briefly, then reversing before it finishes: it fades back from where it was
+        // (~0.37), never flashing up to 1.0.
+        fade.set(true);
+        fade.since = Some(Instant::now() - Duration::from_millis(20));
+        fade.set(false);
+        let from_open = fade.from;
+        assert!(from_open > 0.1 && from_open < 0.8, "expected mid-fade value, got {from_open}");
+        assert!(fade.shown() <= from_open, "closing mid-fade flashed above {from_open}: {}", fade.shown());
+        // Re-opening mid-close continues up from where it was instead of blinking down to 0.0.
+        fade.since = Some(Instant::now() - Duration::from_millis(10));
+        fade.set(true);
+        let from_close = fade.from;
+        assert!(from_close > 0.0 && from_close < from_open, "expected lower value, got {from_close}");
+        assert!(fade.shown() >= from_close, "re-opening blinked below {from_close}: {}", fade.shown());
+    }
 
     #[test]
     fn grows_a_step_at_a_time() {

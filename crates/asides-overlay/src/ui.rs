@@ -52,6 +52,9 @@ const NOTICE: Duration = Duration::from_millis(5000);
 /// The pill's list, opened by pointing at where the aside goes, stays this long after the pointer
 /// leaves the name and the list.
 const LIST_LINGER: Duration = Duration::from_millis(200);
+/// How long the pointer rests on `?` or where the aside goes before its sheet opens on hover
+/// (clicking opens at once; sweeping across the pill to another button doesn't flash them open).
+const HOVER_OPEN: Duration = Duration::from_millis(160);
 /// The clock running this often in a second is a spin (something changing each time it runs, so it
 /// runs again at once): the log says so. Pointer moves and keys wake it a few hundred times at most.
 const SPIN: u32 = 1000;
@@ -326,6 +329,9 @@ pub struct Overlay {
     /// on its button; fading in and out.
     help: bool,
     help_hover: bool,
+    /// Pointer resting on `?` (`"help"`) or where the aside goes (`"target"`), waiting `HOVER_OPEN`
+    /// before opening its sheet on hover.
+    hover_open: Option<(&'static str, Instant)>,
     pub keys_sheet: Fade,
     /// Where the aside goes, and whether the user picked it (the app's choice no longer applies).
     target: Option<Target>,
@@ -526,6 +532,7 @@ impl Overlay {
             notes: [None, None, None, None],
             help: spec.tips && !spec.live,
             help_hover: false,
+            hover_open: None,
             keys_sheet: Fade::default(),
             target: spec.targets.chosen.clone(),
             chose_target: false,
@@ -938,11 +945,12 @@ impl Overlay {
     fn grab_toolbar(&mut self, at: Point<Pixels>) {
         let origin = self.pill_bounds.map_or(at, |b| b.origin);
         self.moving_toolbar = Some((f64::from(f32::from(at.x - origin.x)), f64::from(f32::from(at.y - origin.y))));
-        (self.let_go, self.hint) = (false, None);
+        (self.let_go, self.hint, self.hover_open) = (false, None, None);
     }
 
     /// Opens or closes the pill's list, fading.
     pub fn show_list(&mut self, open: bool) {
+        self.hover_open = None;
         self.list.set(open);
         if !open {
             (self.list_hovered, self.list_left_at, self.list_lit, self.list_reveal) = (false, None, None, false);
@@ -1054,6 +1062,7 @@ impl Overlay {
     /// Where the aside goes, clicked: the list opened by pointing stays; otherwise it opens or
     /// closes.
     fn click_list(&mut self) {
+        self.hover_open = None;
         match self.list_hovered {
             true => (self.list_hovered, self.list_left_at) = (false, None),
             false => self.show_list(!self.list.is_open()),
@@ -1083,16 +1092,25 @@ impl Overlay {
     /// name changes without a gap. A press clears it, as a tooltip goes.
     fn show_hint(&mut self, id: &'static str, name: SharedString, hovered: bool, cx: &mut Context<Self>) {
         self.pointed(id, hovered);
+        if id == "target" {
+            if hovered && self.moving_toolbar.is_none() {
+                if !self.list.is_open() {
+                    self.hover_open = Some(("target", Instant::now()));
+                }
+            } else if self.hover_open.is_some_and(|(who, _)| who == "target") {
+                self.hover_open = None;
+            }
+            cx.notify();
+            return;
+        }
         if hovered && self.moving_toolbar.is_none() {
+            self.hover_open = None;
             self.hint = Some((id, name));
+            if self.list_hovered {
+                self.show_list(false);
+            }
         } else if self.hint.as_ref().is_some_and(|(shown, _)| *shown == id) {
             self.hint = None;
-        }
-        // Where the aside goes opens the list; another button, opened so, closes it.
-        match (hovered, id) {
-            (true, "target") => self.hover_list(),
-            (true, _) if self.list_hovered => self.show_list(false),
-            _ => {}
         }
         cx.notify();
     }
@@ -1218,7 +1236,9 @@ impl Overlay {
     /// pointer (unless the list or the keys are open where it would show); by the card and by a
     /// clip's tooltip, the name of their button under it.
     fn notes_wanted(&self) -> [Option<SharedString>; 4] {
-        let tip = (!self.keys_sheet.is_open() && !self.list.is_open())
+        // Wait until the keys sheet and sessions list have fully faded out before showing a button
+        // tip under the pill, so they never overlap in the same spot.
+        let tip = (self.keys_sheet.shown() == 0.0 && self.list.shown() == 0.0)
             .then(|| self.hint.as_ref().map(|(_, name)| name.clone()))
             .flatten();
         let card = self.card.as_ref().and(self.card_tip.clone());
@@ -2108,8 +2128,26 @@ impl Overlay {
             self.help_hover = false;
         }
         if self.pointing.is_some() && !self.pointer_on_pill() {
-            (self.pointing, self.hint, self.left_pill) = (None, None, true);
+            (self.pointing, self.hint, self.hover_open, self.left_pill) = (None, None, None, true);
             changed = true;
+        }
+        if let Some((id, since)) = self.hover_open {
+            if !self.pointer_on_pill() || self.moving_toolbar.is_some() {
+                self.hover_open = None;
+            } else if since.elapsed() >= HOVER_OPEN {
+                self.hover_open = None;
+                match id {
+                    "help" => {
+                        self.help_hover = true;
+                        changed = true;
+                    }
+                    "target" => {
+                        self.hover_list();
+                        changed = true;
+                    }
+                    _ => {}
+                }
+            }
         }
         if self.list_hovered && self.list.is_open() {
             match self.pointer_on_list() {
@@ -2130,6 +2168,7 @@ impl Overlay {
         }
         crate::native::watch_pointer(
             self.help_hover
+                || self.hover_open.is_some()
                 || self.pointing.is_some()
                 || (self.list_hovered && self.list.is_open())
                 || self.clip_tip_hint.is_some(),
@@ -2170,11 +2209,12 @@ impl Overlay {
         let space = self.space_hold.filter(|(_, talking)| !talking).map(|(since, _)| since + SPACE_HOLD);
         let awaiting = self.awaiting.map(|(_, at)| at + AWAIT_TRANSCRIPT);
         let linger = self.list_left_at.filter(|_| self.list_hovered).map(|at| at + LIST_LINGER);
+        let hover_open = self.hover_open.map(|(_, at)| at + HOVER_OPEN);
         let clip = self.clip.filter(|_| self.clip_note.is_some()).map(|(seconds, at)| {
             let next = (seconds + at.elapsed().as_secs_f32()).floor() + 1.0;
             at + Duration::from_secs_f32((next - seconds).max(0.0))
         });
-        [toast, second, space, awaiting, linger, clip].into_iter().flatten().min()
+        [toast, second, space, awaiting, linger, hover_open, clip].into_iter().flatten().min()
     }
 
     /// The pointer is on where the aside goes, the list, or between them (always, in development
@@ -3061,19 +3101,31 @@ pub fn toolbar(overlay: &Entity<Overlay>, o: &Overlay, glide: &Glide) -> AnyElem
             let hovered = *hovered;
             hover.update(cx, |o, cx| {
                 o.pointed("help", hovered);
-                o.help_hover = hovered && o.moving_toolbar.is_none();
-                if hovered && o.list_hovered {
-                    o.show_list(false);
+                if hovered && o.moving_toolbar.is_none() {
+                    if o.list_hovered {
+                        o.show_list(false);
+                    }
+                    if o.keys_sheet.is_open() {
+                        o.help_hover = true;
+                    } else {
+                        o.hover_open = Some(("help", Instant::now()));
+                    }
                     cx.notify();
-                }
-                if o.show_keys() {
-                    cx.notify();
+                } else {
+                    o.help_hover = false;
+                    if o.hover_open.is_some_and(|(who, _)| who == "help") {
+                        o.hover_open = None;
+                    }
+                    if o.show_keys() {
+                        cx.notify();
+                    }
                 }
             })
         })
         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
             cx.stop_propagation();
             toggle.update(cx, |o, cx| {
+                o.hover_open = None;
                 o.help = !o.help;
                 o.show_list(false);
                 o.show_keys();
@@ -3480,8 +3532,8 @@ fn step_notes(
     let overlay = overlay.clone();
     canvas(
         move |_, window, cx| {
-            let again = overlay.update(cx, |o, _| {
-                let mut again = false;
+            let (again, gone) = overlay.update(cx, |o, _| {
+                let (mut again, mut gone) = (false, false);
                 for (i, (note, wanted)) in o.notes.iter_mut().zip(&wanted).enumerate() {
                     if !which.contains(&i) {
                         continue;
@@ -3493,13 +3545,17 @@ fn step_notes(
                         again |= n.step(wanted.as_ref(), scale);
                         if n.gone() {
                             *note = None;
+                            gone = true;
                         }
                     }
                 }
-                again
+                (again, gone)
             });
-            if again {
+            if again || gone {
                 window.request_animation_frame();
+            }
+            if gone {
+                wake_clock();
             }
         },
         |_, _, _, _| {},
@@ -3635,6 +3691,9 @@ pub struct ToolbarView {
     overlay: Entity<Overlay>,
     /// The glass pill behind the list's agent picked.
     glide: Glide,
+    /// Whether the keys sheet or sessions list was showing on the previous frame, so a waiting
+    /// button tooltip is woken once it finishes fading out.
+    sheet_shown: bool,
 }
 
 impl ToolbarView {
@@ -3646,7 +3705,7 @@ impl ToolbarView {
             this.overlay.update(cx, |o, cx| o.set_theme(theme, cx));
         })
         .detach();
-        ToolbarView { overlay, glide: Glide::new(cx) }
+        ToolbarView { overlay, glide: Glide::new(cx), sheet_shown: false }
     }
 }
 
@@ -3695,7 +3754,7 @@ fn notes_column(
     let small = |i: usize| {
         let note = o.notes[i].as_ref();
         let text = note.map_or(wanted[i].as_ref(), |n| n.says()).cloned()?;
-        let measure = overlay.clone();
+        let (measure, initial) = (overlay.clone(), text.clone());
         let words = div()
             .flex_none()
             .whitespace_nowrap()
@@ -3703,7 +3762,9 @@ fn notes_column(
             .opacity(note.map_or(1.0, |n| n.fading_in()))
             .child(text)
             .child(measured(move |b, cx| {
-                measure.update(cx, |o, _| o.notes[i].as_mut().map(|n| n.measured(f32::from(b.size.width))));
+                measure.update(cx, |o, _| {
+                    o.notes[i].get_or_insert_with(|| Note::new(initial.clone())).measured(f32::from(b.size.width));
+                });
             }));
         let said = note.and_then(|n| n.said()).map(|(said, shown)| {
             let said = div().flex_none().whitespace_nowrap().child(said.clone());
@@ -3977,6 +4038,14 @@ const LIST_FOLDERS: usize = 5;
 
 impl Render for ToolbarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (sheet, has_hint) = {
+            let o = self.overlay.read(cx);
+            (o.list.shown() > 0.0 || o.keys_sheet.shown() > 0.0, o.hint.is_some())
+        };
+        if self.sheet_shown && !sheet && has_hint {
+            self.overlay.update(cx, |_, cx| cx.notify());
+        }
+        self.sheet_shown = sheet;
         let o = self.overlay.read(cx);
         // Fading or growing, it's drawn every frame.
         if o.list.moving() || o.keys_sheet.moving() || !o.level.settled() || o.pill_moving() {

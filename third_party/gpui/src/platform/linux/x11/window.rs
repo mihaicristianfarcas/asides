@@ -1690,4 +1690,24 @@ impl PlatformWindow for X11Window {
     fn gpu_specs(&self) -> Option<GpuSpecs> {
         self.0.state.borrow().renderer.gpu_specs().into()
     }
+
+    fn sync_size(&self) -> bool {
+        let Ok(gpu_size) = query_render_extent(&self.0.xcb, self.0.x_window) else {
+            return false;
+        };
+        let mut state = self.0.state.borrow_mut();
+        let new_size = size(
+            px(gpu_size.width as f32 / state.scale_factor),
+            px(gpu_size.height as f32 / state.scale_factor),
+        );
+        if new_size == state.bounds.size {
+            return false;
+        }
+        state.bounds.size = new_size;
+        state.renderer.update_drawable_size(size(
+            DevicePixels(gpu_size.width as i32),
+            DevicePixels(gpu_size.height as i32),
+        ));
+        true
+    }
 }

@@ -558,6 +558,9 @@ pub struct AsidesWindow {
     list_glide: Glide,
     /// The screen's pixels per point, as last drawn.
     scale: f32,
+    /// Whether this window draws its own title bar and caption buttons (Windows, or Linux with
+    /// client-side decorations): pages leave room for them only then, never under a desktop's own.
+    own_title_bar: bool,
     /// How wide the sidebar and History's list are (each as dragged, kept within what the window
     /// leaves when drawn), and the divider pressed: where the pointer and the panel's edge were.
     /// Dragged, the widths are saved as it's let go.
@@ -752,6 +755,9 @@ pub fn run() {
             window_background: native::window_glass(),
             // What the desktop finds the launcher (`.desktop`) and its icon by.
             app_id: cfg!(target_os = "linux").then(|| asides_core::paths::BUNDLE_ID.to_string()),
+            // Linux: draw our own frame (rounded corners, shadow, caption buttons) wherever a
+            // compositor supports it; uncomposited X11 falls back to server decorations.
+            window_decorations: cfg!(target_os = "linux").then_some(gpui::WindowDecorations::Client),
             ..WindowOptions::default()
         };
         let opened = cx.open_window(options, move |window, cx| {
@@ -963,6 +969,7 @@ impl AsidesWindow {
             nav_glide: glides.0,
             list_glide: glides.1,
             scale: 1.,
+            own_title_bar: cfg!(windows),
             layout,
             pressed: None,
             resized: false,
@@ -1851,6 +1858,7 @@ impl Render for AsidesWindow {
         self.width = f32::from(window.viewport_size().width) - 2. * frame_shadow(window);
         self.focused = window.focused(cx);
         self.scale = window.scale_factor();
+        self.own_title_bar = cfg!(windows) || native::draws_its_title_bar(window);
         controls::scroll_areas([self.page_scroll.clone(), self.list_scroll.clone(), self.aside_scroll.clone()]);
         self.clear_toast_when_due(cx);
         self.redraw_when_ago_changes(cx);
@@ -2226,6 +2234,7 @@ impl AsidesWindow {
                 .on_click(cx.listener(|this, _, window, cx| this.go_with_keyboard(Page::Help, window, cx)));
             return empty_with_action(
                 t,
+                self.own_title_bar,
                 tile(t, "clock").into_any_element(),
                 "No asides yet",
                 &format!("Press {shortcut} over any app, click what's wrong and say why, then press {shortcut} again."),
@@ -2462,8 +2471,8 @@ impl AsidesWindow {
                     .flex_col()
                     .border_r_1()
                     .border_color(t.hairline)
-                    // Windows: its strip of actions under the caption buttons' (as helio's chat).
-                    .when(cfg!(not(target_os = "macos")), |d| d.child(page_strip()))
+                    // Windows / Linux CSD: its strip of actions under the caption buttons'.
+                    .when(self.own_title_bar, |d| d.child(page_strip()))
                     .child(toolbar_row(
                         Some(
                             div()
@@ -2478,6 +2487,7 @@ impl AsidesWindow {
                                 .into_any_element(),
                         ),
                         Vec::new(),
+                        self.own_title_bar,
                     ))
                     .child(div().flex_none().px(px(8.)).pb(px(8.)).child(field))
                     .child(scrolled(
@@ -2507,7 +2517,7 @@ impl AsidesWindow {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .when(cfg!(not(target_os = "macos")), |d| d.child(page_strip()))
+                    .when(self.own_title_bar, |d| d.child(page_strip()))
                     // What's left under the strip: at its full height the aside ran past the
                     // window's bottom by the strip's (into the frame's shadow on Linux).
                     .child(div().flex_1().min_h_0().children(detail)),
@@ -2820,7 +2830,7 @@ impl AsidesWindow {
             .size_full()
             .flex()
             .flex_col()
-            .child(toolbar_row(Some(leading), actions))
+            .child(toolbar_row(Some(leading), actions, self.own_title_bar))
             .child(self.entrance(Place::Aside, shown, reading))
             .into_any_element()
     }
@@ -2924,7 +2934,7 @@ impl AsidesWindow {
             .size_full()
             .flex()
             .flex_col()
-            .child(toolbar_row(Some(leading), actions))
+            .child(toolbar_row(Some(leading), actions, self.own_title_bar))
             .child(fade_in(
                 div().flex_1().min_h_0().flex().justify_center().px(px(28.)).pb(px(24.)).child(
                     // The Markdown fills the column, down to what's said of it.
@@ -3234,6 +3244,7 @@ impl AsidesWindow {
             "help",
             &self.page_scroll,
             t,
+            self.own_title_bar,
             div()
                 .flex()
                 .flex_col()
@@ -4168,6 +4179,7 @@ impl AsidesWindow {
             "sessions",
             &self.page_scroll,
             self.theme,
+            self.own_title_bar,
             div()
                 .flex()
                 .flex_col()
@@ -4248,6 +4260,7 @@ impl AsidesWindow {
             "keys",
             &self.page_scroll,
             self.theme,
+            self.own_title_bar,
             div()
                 .flex()
                 .flex_col()
@@ -4352,6 +4365,7 @@ impl AsidesWindow {
             "general",
             &self.page_scroll,
             self.theme,
+            self.own_title_bar,
             div()
                 .flex()
                 .flex_col()
@@ -4559,12 +4573,19 @@ impl AsidesWindow {
         if offered.is_none() && installed.is_empty() {
             // The logo alone, as on setup's welcome.
             let logo = icon("logo", 56., t.primary).into_any_element();
-            return empty_with(t, logo, "No release notes yet", "They show here once asides has looked for updates.");
+            return empty_with(
+                t,
+                self.own_title_bar,
+                logo,
+                "No release notes yet",
+                "They show here once asides has looked for updates.",
+            );
         }
         page(
             "whats-new",
             &self.page_scroll,
             t,
+            self.own_title_bar,
             div()
                 .flex()
                 .flex_col()
@@ -4626,6 +4647,7 @@ impl AsidesWindow {
             "voice",
             &self.page_scroll,
             self.theme,
+            self.own_title_bar,
             div()
                 .flex()
                 .flex_col()
@@ -4698,6 +4720,7 @@ impl AsidesWindow {
             "pins",
             &self.page_scroll,
             self.theme,
+            self.own_title_bar,
             div()
                 .flex()
                 .flex_col()
@@ -4792,13 +4815,25 @@ const LIST_GAP: f32 = 1.;
 const TITLE_LINE: f32 = 21.;
 const META_LINE: f32 = 18.;
 
-/// A page: the strip along the title bar, then its content in a column, scrolling.
-fn page(id: &'static str, scroll: &ScrollHandle, t: Theme, content: impl IntoElement) -> AnyElement {
+/// A page: the strip along the title bar (when a Mac's or our own caption buttons sit over it),
+/// then its content in a column, scrolling.
+fn page(
+    id: &'static str,
+    scroll: &ScrollHandle,
+    t: Theme,
+    own_title_bar: bool,
+    content: impl IntoElement,
+) -> AnyElement {
+    let top = if cfg!(target_os = "macos") || own_title_bar {
+        page_strip()
+    } else {
+        div().flex_none().h(px(Metrics::SIDEBAR_EDGE))
+    };
     div()
         .size_full()
         .flex()
         .flex_col()
-        .child(page_strip())
+        .child(top)
         .child(scrolled(
             div().id(id).size_full().overflow_y_scroll().track_scroll(scroll).child(
                 div()
@@ -4829,23 +4864,30 @@ fn scrolled(area: Stateful<Div>, bar: SharedString, scroll: &ScrollHandle, t: Th
 }
 
 /// A page with nothing on it yet, under `mark`, and a way on.
-fn empty_with_action(t: Theme, mark: AnyElement, title: &str, text: &str, action: AnyElement) -> AnyElement {
-    below_strip(empty_div(t, mark, title, text).child(div().pt(px(10.)).child(action)))
+fn empty_with_action(
+    t: Theme,
+    own_title_bar: bool,
+    mark: AnyElement,
+    title: &str,
+    text: &str,
+    action: AnyElement,
+) -> AnyElement {
+    below_strip(own_title_bar, empty_div(t, mark, title, text).child(div().pt(px(10.)).child(action)))
 }
 
 /// A page with nothing on it yet, under `mark`.
-fn empty_with(t: Theme, mark: AnyElement, title: &str, text: &str) -> AnyElement {
-    below_strip(empty_div(t, mark, title, text))
+fn empty_with(t: Theme, own_title_bar: bool, mark: AnyElement, title: &str, text: &str) -> AnyElement {
+    below_strip(own_title_bar, empty_div(t, mark, title, text))
 }
 
-/// A page centered in the window: on Windows under the strip along the top (`page_strip`), which
-/// the caption buttons are over and which moves the window. A Mac's title bar is over the page.
-fn below_strip(content: impl IntoElement) -> AnyElement {
+/// A page centered in the window: under our own title bar's strip (`page_strip`) when caption
+/// buttons sit over it. A Mac's title bar is over the page; a desktop's own title bar sits above.
+fn below_strip(own_title_bar: bool, content: impl IntoElement) -> AnyElement {
     div()
         .size_full()
         .flex()
         .flex_col()
-        .when(cfg!(not(target_os = "macos")), |d| d.child(page_strip()))
+        .when(own_title_bar, |d| d.child(page_strip()))
         .child(div().flex_1().min_h_0().child(content))
         .into_any_element()
 }
@@ -5036,7 +5078,15 @@ fn framed(body: gpui::Div, window: &mut Window, t: Theme) -> AnyElement {
         .size_full()
         .relative()
         .p(px(shadow))
-        .child(div().size_full().border_1().border_color(t.hairline).shadow(vec![cast]).child(body))
+        .child(
+            div()
+                .size_full()
+                .rounded(px(Radius::PANEL))
+                .border_1()
+                .border_color(t.hairline)
+                .shadow(vec![cast])
+                .child(body.rounded(px(Radius::PANEL - 1.)).overflow_hidden()),
+        )
         .child(edge(ResizeEdge::Top, updown).top_0().left(corner).right(corner).h(side))
         .child(edge(ResizeEdge::Bottom, updown).bottom_0().left(corner).right(corner).h(side))
         .child(edge(ResizeEdge::Left, leftright).left_0().top(corner).bottom(corner).w(side))
