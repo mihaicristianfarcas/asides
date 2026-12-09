@@ -1296,7 +1296,7 @@ impl Session {
     /// Takes annotation `index` of `screen` away, with the steps that added or moved it: it, and the
     /// steps as they were.
     fn take_annotation(&mut self, screen: usize, index: usize) -> Option<(Annotation, Steps)> {
-        if !self.screens.get(screen).is_some_and(|s| index < s.annotations.len()) {
+        if self.screens.get(screen).is_none_or(|s| index >= s.annotations.len()) {
             return None;
         }
         let before = self.added.clone();
@@ -1318,7 +1318,7 @@ impl Session {
     /// Takes held measurement `index` of `screen` away: it, when it was made, and the steps as they
     /// were.
     fn take_held(&mut self, screen: usize, index: usize) -> Option<(Measurement, f32, Steps)> {
-        if !self.screens.get(screen).is_some_and(|s| index < s.held.len()) {
+        if self.screens.get(screen).is_none_or(|s| index >= s.held.len()) {
             return None;
         }
         let before = self.added.clone();
