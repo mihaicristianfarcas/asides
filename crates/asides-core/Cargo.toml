@@ -19,7 +19,6 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 url.workspace = true
-zip.workspace = true
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Wispr Flow's and OpenCode's databases: Windows has no `sqlite3` command, and Linux may not.

@@ -1824,7 +1824,11 @@ impl App {
                     Ok(status) => status.to_string(),
                     Err(err) => err.to_string(),
                 };
-                asides_core::log::problem(format_args!("the overlay standing by ({pid}) ended: {how}"));
+                if ended.as_ref().is_ok_and(|status| status.success()) {
+                    asides_core::log::write(format_args!("the overlay standing by ({pid}) ended: {how}"));
+                } else {
+                    asides_core::log::problem(format_args!("the overlay standing by ({pid}) ended: {how}"));
+                }
                 // Crashed on the GPU: another, on the CPU.
                 #[cfg(target_os = "linux")]
                 if ended.is_ok_and(|status| gpu::crashed(status) && !on_cpu) && gpu::draw_on_cpu() {
