@@ -67,6 +67,24 @@ function Build([string]$stage) {
     $env:RUSTFLAGS = '-C target-feature=+crt-static'
     $env:CMAKE_POLICY_DEFAULT_CMP0091 = 'NEW'
     $env:CMAKE_MSVC_RUNTIME_LIBRARY = 'MultiThreaded'
+    # whisper.cpp for any PC of the architecture, not just this one (`GGML_NATIVE=OFF`), and
+    # optimized: cmake-rs replaces CMake's release flags with cc's (which omit `/O2`), leaving
+    # ggml-cpu unoptimized unless CMAKE_*_FLAGS_RELEASE passes it through whisper-rs-sys.
+    $env:GGML_NATIVE = 'OFF'
+    if ($arch -eq 'x64') {
+        $env:GGML_AVX = 'ON'
+        $env:GGML_AVX2 = 'ON'
+        $env:GGML_FMA = 'ON'
+        $env:GGML_F16C = 'ON'
+    }
+    if ($cargoProfile -ne 'dev') {
+        $env:CMAKE_C_FLAGS_RELEASE = '/O2 /Ob2 /DNDEBUG /utf-8'
+        $env:CMAKE_CXX_FLAGS_RELEASE = if ($arch -eq 'arm64') {
+            '/O2 /Ob2 /DNDEBUG /utf-8 /EHsc'
+        } else {
+            '/O2 /Ob2 /DNDEBUG /utf-8'
+        }
+    }
     if ($arch -eq 'arm64') {
         # ggml refuses MSVC on Arm64: clang-cl, with Ninja (Visual Studio's generator ignores it).
         $env:CMAKE_GENERATOR_aarch64_pc_windows_msvc = 'Ninja'
