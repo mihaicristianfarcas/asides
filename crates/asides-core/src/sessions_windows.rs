@@ -273,6 +273,12 @@ pub fn console_of(pid: i32, env: &HashMap<String, String>, entries: &[Entry]) ->
         if hosts.contains(&entry.pid) {
             return Some(format!("console-{}", entry.pid));
         }
+        // A console started with `CREATE_NEW_CONSOLE` by a launcher that has since exited (such as
+        // `asides launch`): both `conhost.exe` and the agent still name that exited launcher as
+        // their parent.
+        if entry.ppid != 0 && !by_pid.contains_key(&entry.ppid) && hosts.contains(&entry.ppid) {
+            return Some(format!("console-{}", entry.ppid));
+        }
         // The shell a terminal started: the last ancestor before the terminal's own process.
         if terminal && by_pid.get(&entry.ppid).is_some_and(|p| !may_be_shell(&p.exe) && !may_be_agent(&p.exe)) {
             return Some(format!("term-{}", entry.pid));
@@ -504,9 +510,11 @@ pub fn in_front(sessions: &mut [AgentSession], front: i32) {
     // A console window is its host's (`conhost.exe`), which runs beside the shell.
     let front_shell = by_pid.get(&front).filter(|e| console_host(&e.exe)).map(|e| e.ppid);
     let shows = |pid: i32| {
-        std::iter::successors(by_pid.get(&pid).copied(), |e| by_pid.get(&e.ppid).copied())
-            .take(16)
-            .any(|e| e.pid == front || Some(e.pid) == front_shell)
+        std::iter::successors(by_pid.get(&pid).copied(), |e| by_pid.get(&e.ppid).copied()).take(16).any(|e| {
+            e.pid == front
+                || Some(e.pid) == front_shell
+                || (e.ppid != 0 && !by_pid.contains_key(&e.ppid) && Some(e.ppid) == front_shell)
+        })
     };
     let latest = sessions
         .iter()
@@ -553,6 +561,10 @@ mod tests {
             entry(20, 1, "Code.exe"),
             entry(21, 20, "pwsh.exe"),
             entry(22, 21, "codex.exe"),
+            // Started with CREATE_NEW_CONSOLE by a launcher (pid 40) that has since exited:
+            // conhost.exe and the agent still share that missing parent.
+            entry(41, 40, "conhost.exe"),
+            entry(42, 40, "claude.exe"),
             // Started without a console.
             entry(30, 1, "claude.exe"),
         ];
@@ -563,6 +575,7 @@ mod tests {
         assert_eq!(console_of(12, &none, &entries).as_deref(), Some("console-10"));
         assert_eq!(console_of(13, &none, &entries), console_of(12, &none, &entries), "one console, one session");
         assert_eq!(console_of(22, &vscode, &entries).as_deref(), Some("term-21"));
+        assert_eq!(console_of(42, &none, &entries).as_deref(), Some("console-40"));
         assert_eq!(console_of(30, &none, &entries), None);
         assert_eq!(host_of(&wt), Host::Console { name: "Windows Terminal".into() });
         assert_eq!(host_of(&vscode), Host::Console { name: "VS Code".into() });
