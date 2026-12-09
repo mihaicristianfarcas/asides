@@ -12,6 +12,9 @@ depends on 0.2.2's internals).
   its own (`crates/asides-overlay/src/lin/native.rs`).
 - `WindowOptions::show` is honored (the window was always mapped as it opened): a frozen screen's
   window stays unmapped until it's ready to show, and a window manager never sees it.
+- `X11Window::sync_size` (called by `Window::draw_now`): queries the window's current X11 geometry
+  and resizes the Vulkan swapchain and bounds before drawing, so a window resized on another X11
+  connection doesn't flash a frame at its old size before `ConfigureNotify` arrives.
 - `process_x11_events` (`x11/client.rs`) returns the error when the connection is lost, which ends
   the event loop (it logged it and polled on, at 100% of a core, for as long as the process lived).
 - Keys go to the input method (XIM, IBus's on Ubuntu) only while a text input is focused

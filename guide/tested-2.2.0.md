@@ -221,6 +221,8 @@ has no desktop), and everything else over SSH.
 | Clean exit (status 0) of the standby overlay on logout was logged as a problem in `asides status` | Linux (and all) | Fixed in `asides-app/src/main.rs` (`log::write` on exit 0) |
 | Ubuntu Snap apps set `WM_CLASS` to `<name>_<name>` (e.g. `firefox_firefox`) | Ubuntu (X11) | Fixed in `linux/elements.rs` (`app_class`) |
 | Unused `zip` dependency in `asides-core` warned on Rust 1.100 | All | Removed from `crates/asides-core/Cargo.toml` |
+| Toolbar tooltips flashed and opened chaotically (mid-fade reversal snap, 0 ms hover-open on `?`/target, overlapping fading sheets, X11 stale-swapchain `draw_now`) | Ubuntu (X11) and all | Fixed in `controls.rs`, `ui.rs`, `lin/native.rs`, and GPUI X11 `sync_size` |
+| History GUI had a 32 px blank strip under GNOME's X11 title bar, with rounded top corners and squared bottom corners | Ubuntu (GNOME X11) | Fixed: Linux CSD with all 4 corners rounded in `window.rs` (`framed`), and `page_strip` omitted under desktop title bars |
 
 ## By the maintainer, by hand
 

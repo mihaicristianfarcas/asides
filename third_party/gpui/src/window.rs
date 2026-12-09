@@ -1954,6 +1954,9 @@ impl Window {
 
     /// asides: draws and presents a frame at once, as the platform's frame callback would.
     pub fn draw_now(&mut self, cx: &mut App) {
+        if self.platform_window.sync_size() {
+            self.bounds_changed(cx);
+        }
         let arena_clear_needed = self.draw(cx);
         self.present();
         arena_clear_needed.clear();
