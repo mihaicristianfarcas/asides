@@ -17,6 +17,7 @@ run there.
 | Windows 11 26H2 (26300), x64 (a PC, Ryzen 7 5700X, RTX 3070 Ti) | The x64 installer over a running 2.1.1 copy and uninstaller while running; asides window with DWM acrylic (dark and light); freezing, taking keyboard without a click, Edge UI Automation (name, selector, URL), Looking Again, screen and pin-area clips, transcribing `medium.en`, measuring, follow-ups, `asides://copy`, the MCP server; real Claude Code in Windows Terminal, Console, and New Session in both | Works |
 | Windows 11 24H2, Arm64 (a VM) | The installer over a running copy; a freeze, a pin and a note sent into a stand-in agent in Windows Terminal; a recording transcribed and sent; 2.1.0 updating itself to 2.1.1. Before: Claude Code and Codex (1.1, [#22](https://github.com/mihaicristianfarcas/asides/pull/22)), clips (2.0, [#51](https://github.com/mihaicristianfarcas/asides/pull/51)) | Works |
 | Windows 11 26H2 with WSL 2.7.8 (Ubuntu 26.04) | Real Claude Code in a Windows Terminal tab, a Console window and `tmux` (transcripts and screenshots), plus a stand-in agent in GNU `screen` | Works |
+| Ubuntu 24.04.5, GNOME on X11, x86_64 (a PC, Ryzen 7 5700X, RTX 3070 Ti, NVIDIA 620.73) | The window in dark and light mode (Vulkan 1.4); StatusNotifierItem on GNOME AppIndicator; freezing, taking keyboard without a click, Firefox AT-SPI (button name and URL), Looking Again, screen and pin-area clips, transcribing `medium.en`, measuring, follow-ups, `asides://copy`, `asides://new-session`, the MCP server; `tmux`, GNU `screen` 4.9, `xterm` and GNOME Terminal via `asides-keys` (`cap_sys_ptrace`); x86_64 `.tar.gz` (`install.sh` / `--uninstall`) and `.deb` smoke tests | Works |
 | Ubuntu 24.04, Arm64 (a VM) | `scripts/e2e-linux.sh` on an X11 display (Xvfb): 34 checks, sending into tmux, and into xterm through the helper. The same 34 passed on headless GNOME Shell (Wayland) in 1.1 ([#23](https://github.com/mihaicristianfarcas/asides/pull/23)) | Works |
 | Ubuntu 24.04.5, GNOME 46 on Wayland, x86_64 (a laptop) | A `.deb` of 2.2.0's Wayland changes, before the rest of 2.2.0 joined them ([#66](https://github.com/mihaicristianfarcas/asides/pull/66)): real keyboard and mouse, the window, clips through screen sharing | Worked |
 | Debian 13, Arm64 (a VM) | The `.deb` installed with `apt`: asides started, froze the screen (X11) and quit | Works |
@@ -25,7 +26,7 @@ run there.
 | Ubuntu 24.04, Arm64 (a VM) | The `.tar.gz`'s `install.sh`, as a user with nothing else installed: the same, then `install.sh --uninstall` | Works |
 | Arch Linux ARM (a container) | `makepkg -si` beside the PKGBUILD: the same | Works, with [#71](https://github.com/mihaicristianfarcas/asides/pull/71)'s font |
 | KDE Plasma 6.8 on Wayland (a VM) | The `.rpm` under a headless KWin: asides started, its window drew, and it froze the screen through KWin's screenshot interface. Pins weren't checked: 1.1 ([#23](https://github.com/mihaicristianfarcas/asides/pull/23)) checked a freeze over Konsole and pins | Works; pins unchecked |
-| Linux Mint, KDE and X11 desktops on real hardware | Not run | Untested |
+| Linux Mint and KDE on real hardware | Not run | Untested |
 
 Releases need macOS 26 or later on Apple silicon, or Windows 11: they don't install on older systems,
 and copies there aren't offered new releases. (2.1.1 didn't start on macOS 14 at all: in a VM with
@@ -67,10 +68,10 @@ each agent showed it as the user's message, then failed to reach its API, as it 
 |---|---|---|
 | Mac | Diri, tmux, GNU screen 4.0 and Neovim's terminal (`make e2e`); Terminal (`scripts/e2e.sh` on macOS 26); Ghostty (daily use) | iTerm 3.7.7, WezTerm, kitty and Zellij 0.46 (2.0, [#54](https://github.com/mihaicristianfarcas/asides/pull/54)) |
 | Windows | Windows Terminal, Console (`conhost.exe`), New Session in both, and WSL 2.7.8 (Windows Terminal tab, Console window, tmux and GNU screen) | Windows Terminal (1.1 and 2.1.1); WSL (2.0) |
-| Linux | tmux, and xterm through the helper | GNU screen 4.9 and 5.0 (2.0) |
+| Linux | tmux, GNU screen 4.9, xterm and GNOME Terminal through the helper (`asides-keys`), and New Session in GNOME Terminal | GNU screen 4.9 and 5.0 (2.0) |
 
 No recorded check: Warp, VS Code, Zed, JetBrains' IDEs and Alacritty, where asides
-types into tmux, Zellij or screen running in them; Konsole, GNOME Terminal and other Linux terminals;
+types into tmux, Zellij or screen running in them; Konsole and other Linux terminals;
 VS Code's terminal on Windows.
 
 ## Opening
@@ -104,8 +105,7 @@ windows on screen, and pressed `Esc`, as when it was first measured
 
 ## Not tested yet
 
-- 2.2.0 on Linux x86_64 and on a Linux computer (the Linux checks ran Arm64 builds in VMs).
-- Linux Mint; KDE's pins, typing, shortcut and clips; KDE and X11 desktops on real hardware.
+- Linux Mint; KDE's pins, typing, shortcut and clips; KDE on real hardware.
 - The agents and terminals listed above as not tried.
 
 ## Known problems

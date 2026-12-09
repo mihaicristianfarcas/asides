@@ -22,6 +22,7 @@ PKGBUILD's font on Arch. The message for a translocated Mac copy has only its un
 | macOS 14 VM | macOS 14.8.7 | tart, `macos-sonoma-vanilla` |
 | Windows PC | Windows 11 Pro 26H2 (26300), x64, Ryzen 7 5700X, RTX 3070 Ti, 2560×1440 @ 143 Hz, WSL 2.7.8 (Ubuntu 26.04) | Real hardware (interactive Session 1 via scheduled task, and SSH) |
 | Windows VM | Windows 11 Pro 24H2 (26100), Arm64, 6 cores, 6 GB, no GPU, no sound device | UTM (QEMU on Hypervisor.framework), installed unattended |
+| Linux PC | Ubuntu 24.04.5 LTS, x86_64, Ryzen 7 5700X, RTX 3070 Ti (NVIDIA 620.73, Vulkan 1.4), GNOME on X11, 2560×1440 | Real hardware (live `DISPLAY=:1` desktop and SSH) |
 | Linux VMs | Ubuntu 24.04, Debian 13, Fedora 44 (with KDE Plasma 6.8.2), openSUSE Leap 16.1, all Arm64 | Lima (Virtualization.framework) |
 | Arch container | Arch Linux ARM, Mesa 26.3.1 | Podman, in the Ubuntu VM |
 
@@ -153,6 +154,31 @@ has no desktop), and everything else over SSH.
 
 ## On Linux
 
+- **Ubuntu 24.04.5 LTS PC (x86_64, RTX 3070 Ti, GNOME on X11, 9 December 2026)**:
+  - **Build, lint and unit tests**: `cargo clippy --workspace --all-targets --features
+    asides-app/dev-hooks -- -D warnings` (0 warnings on Rust 1.100.1), `cargo test --workspace` (all
+    passed), and all 4 hardware `#[ignore]` tests on `DISPLAY=:1` (`captures_every_screen`
+    2560×1440, `records_a_clip`, `records_an_area`, `prints_the_place_in_front`).
+    `scripts/package-linux.sh` built `asides_2.1.1_amd64.deb` (15 MB) and
+    `asides-2.1.1-linux-x86_64.tar.gz` (20 MB), with CMake `-O3 -DNDEBUG`, `AVX2` and
+    `GGML_NATIVE=OFF`.
+  - **GPU UI, tray, freeze, AT-SPI, Looking Again and clips**: asides window rendered in dark and
+    light mode on NVIDIA Vulkan 1.4.357 (no software fallback); StatusNotifierItem registered with
+    GNOME's AppIndicator watcher (`ubuntu-appindicators`) with no errors; `asides open` froze the
+    screen, took keyboard focus without a click, ran pill animations (`M`/`D`/`Tab`) and closed on
+    `Esc` with 0 clock spins and 0 log problems; `medium.en` transcribed English in 6.8–7.7 s;
+    scripted Measure/Pins/Arrows/Shot/R/Undo/Redo and `asides measure` passed; real freeze over
+    Firefox (`http://127.0.0.1:18765/test-page.html`) identified `push button "Save Changes"` and
+    the page URL via AT-SPI; `asides look 1` cropped only Firefox's window and was refused while
+    asides was open; real screen clip (9 frames) and pin-area clip (9 frames) captured every
+    animation state over 2.5 s; `asides://copy` put Markdown on the X11 clipboard; `asides mcp`
+    passed all checks.
+  - **Terminals and New Session**: stand-in agent discovered and delivered (screenshot path,
+    bracketed paste, text, Return) in `tmux`, GNU `screen 4.9`, `xterm` via `asides-keys`
+    (`cap_sys_ptrace=ep`, `ptrace_scope=1`), and GNOME Terminal via `asides-keys`; `asides://new-session`
+    launched a new session in GNOME Terminal in the target repo with the aside as its first message.
+  - **Packages**: x86_64 `.tar.gz` `install.sh` + `scripts/smoke-linux.sh` + `install.sh --uninstall`
+    passed, and x86_64 `.deb` payload passed `scripts/smoke-linux.sh`.
 - **Ubuntu 24.04 VM**: `scripts/e2e-linux.sh` on an Xvfb display: 34 checks passed, 0 failed,
   sending into tmux, and into xterm through the helper.
 - **The packages**, each installed as its system installs it, then started under Xvfb with
@@ -200,8 +226,7 @@ has no desktop), and everything else over SSH.
 
 ## Not run
 
-- 2.2.0 on Linux x86_64 and on a Linux computer (#66's laptop ran its Wayland changes before the
-  rest joined them), and KDE's pins, typing, shortcut and clips.
+- KDE on real hardware, and KDE's pins, typing, shortcut and clips.
 - Linux Mint, Wispr Flow itself, and the agents and terminals [What's been tested](tested.md) lists
   as not tried.
 
