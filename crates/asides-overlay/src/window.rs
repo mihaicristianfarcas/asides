@@ -4389,10 +4389,20 @@ impl AsidesWindow {
                     section("Agents", t).child(rows(
                         [setting(
                             "Let agents look again for",
-                            Some(
-                                "After an aside, an agent can ask to see what a pin was on, to check its change: \
-                                 only the window the pin was in. The menu bar shows when one does.",
-                            ),
+                            Some(match () {
+                                _ if cfg!(windows) => {
+                                    "After an aside, an agent can ask to see what a pin was on, to check its change: \
+                                     only the window the pin was in. The notification area shows when one does."
+                                }
+                                _ if cfg!(target_os = "linux") => {
+                                    "After an aside, an agent can ask to see what a pin was on, to check its change: \
+                                     only the window the pin was in. The status icon shows when one does."
+                                }
+                                _ => {
+                                    "After an aside, an agent can ask to see what a pin was on, to check its change: \
+                                     only the window the pin was in. The menu bar shows when one does."
+                                }
+                            }),
                             select(
                                 "look-again",
                                 look_labels.map(Choice::new).to_vec(),

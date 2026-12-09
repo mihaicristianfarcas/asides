@@ -301,10 +301,10 @@ mkdir -p "$WORK/bin"
 clang -O0 -o "$WORK/bin/claude" "$ROOT/scripts/e2e-agent.c"
 AGENT_LOG="$WORK/agent.log"
 : > "$AGENT_LOG"
-# In Diri when it's installed (asides drives it with its command, no permission needed), else in
+# In Diri when it's running (asides drives it with its command, no permission needed), else in
 # Terminal (the first time, macOS asks whether asides may control Terminal: answer it).
 DIRIJOR="/Applications/Diri.app/Contents/Resources/bin/dirijor"
-if [ -x "$DIRIJOR" ]; then
+if [ -x "$DIRIJOR" ] && pgrep -xq Diri; then
     HOST=Diri
     DIRI_SESSION=$("$DIRIJOR" session run --cwd "$REPO" --title "asides e2e agent" --json -- /usr/bin/env \
         ASIDES_E2E_LOG="$AGENT_LOG" "$WORK/bin/claude" | grep -o 's_[0-9a-f]\{8,\}' | head -1)
