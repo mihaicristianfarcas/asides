@@ -1,8 +1,8 @@
 # This repository is also a Homebrew tap. Once a release is published on GitHub, the release workflow
 # opens a pull request with its version and checksum.
 cask "asides" do
-  version "2.1.1"
-  sha256 "deb2ca458b862aa8dd81b3b2be702e2c70adc86285d92a8ad472d908cd8ced2a"
+  version "2.2.0"
+  sha256 "714914dcb20e32cc9dd50818d4856672ae353b36d8c2e6994479c00bbd8712f7"
 
   url "https://github.com/mihaicristianfarcas/asides/releases/download/v#{version}/asides-#{version}.zip"
   name "asides"
