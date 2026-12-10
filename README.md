@@ -4,11 +4,12 @@
 own message, with the screenshot, the elements you clicked and what you measured. Transcribed
 locally, on your Mac or PC, on Windows or Linux.
 
-![Report bugs out loud while you test: the asides pill over the heading, a pin on its words, a measurement under it, the download button circled and a card reading Make it a bit bigger](docs/og.png)
+![Fix your app without leaving it: the asides pill over the heading, a pin on its words, a measurement under it, the download button circled and a card reading Make it a bit bigger](docs/og.png)
 
 ```
 ⌃⌥Space   freeze the screen (and start listening)      Windows, Linux: Ctrl+Alt+Space
 click     pin what's under the pointer; drag to pin an area; talk
+K         record what happens next, live: your agent gets pictures of what changed
 ⌃⌥Space   send it to the agent session you typed into last
 ```
 

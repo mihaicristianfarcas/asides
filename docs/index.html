@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>asides · Report bugs out loud while you test</title>
+<title>asides · Fix your app without leaving it</title>
 <meta name="description" content="For Mac, Windows and Linux. Freeze your screen, click what's wrong and say why: it's typed into your coding agent's chat as your own message, with the screenshot and the element you clicked. Transcribed on your computer.">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#ffffff">
@@ -12,11 +12,11 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://asides.mihaicristian.dev/">
 <meta property="og:title" content="asides">
-<meta property="og:description" content="Report bugs out loud while you test. Click what's wrong, say why, and it's in your coding agent's chat. Transcribed on your computer.">
+<meta property="og:description" content="Fix your app without leaving it. Click what's wrong, say why, and it's in your coding agent's chat. Transcribed on your computer.">
 <meta property="og:image" content="https://asides.mihaicristian.dev/og.png">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
-<meta property="og:image:alt" content="Report bugs out loud while you test: the asides pill over the heading, a pin on its words, a measurement under it, the download button circled and a card reading Make it a bit bigger.">
+<meta property="og:image:alt" content="Fix your app without leaving it: the asides pill over the heading, a pin on its words, a measurement under it, the download button circled and a card reading Make it a bit bigger.">
 <meta name="twitter:card" content="summary_large_image">
 <script>document.documentElement.classList.add('js'); if (matchMedia('(prefers-reduced-motion: no-preference)').matches) document.documentElement.classList.add('plays');</script>
 <style>
@@ -153,7 +153,7 @@ kbd {
 .ap-lit { position: absolute; inset: 0; background: rgba(236, 106, 94, 0.32); }
 .ap-level { position: absolute; inset: 0; background: #ec6a5e; transform: scaleY(0); transform-origin: bottom; }
 /* Where it goes: cut short, as asides cuts a long name, when the pill hasn't the room. */
-.ap-to { min-width: 0; padding: 0 14px 0 8px; overflow: hidden; text-overflow: ellipsis; }
+.ap-to { min-width: 0; padding: 0 14px 0 8px; overflow: hidden; line-height: 1.5; text-overflow: ellipsis; }
 .ap-send { width: 38px; color: var(--on-accent); background: var(--accent-fill); }
 /* The tool, when it isn't Annotate, after where it goes, as in asides: its box eases from one tool's
    width to the other's while their names cross-fade. The page's last frame is Draw's. */
@@ -258,11 +258,26 @@ kbd {
 .items span:last-child { color: var(--muted); }
 .total { margin-top: 8px; padding-top: 10px; font-weight: 600; border-top: 1px solid var(--line); }
 .pay { position: relative; display: block; width: 92px; margin-top: 14px; padding: 6px 8px; font-weight: 500; line-height: 1.3; color: #fff; text-align: center; background: #2b2a27; border-radius: 9px; }
-.term { flex: 0 1 40%; min-width: 0; overflow: hidden; font: var(--text-small)/1.6 var(--mono); color: #e5e5e5; background: #1e1e1e; border-radius: 12px; }
-.term-bar { padding: 5px 12px; overflow: hidden; font: 500 var(--text-small)/1.6 var(--sans); color: #a8a8ad; white-space: nowrap; text-overflow: ellipsis; background: #38383a; border-bottom: 1px solid #000; }
-.term p { padding: 8px 12px 0; }
-.term .dim { color: #a1a1a6; }
-.term i { display: inline-block; width: 1ch; height: 1.2em; margin-left: 1ch; vertical-align: -0.25em; background: #e5e5e5; }
+.term { min-width: 0; overflow: hidden; font: var(--text-small)/1.6 var(--mono); color: #e5e5e5; background: #1e1e1e; border-radius: 12px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 12px 28px -16px rgba(23, 22, 60, 0.45); }
+.term b { font-weight: 600; color: #fff; }
+/* A clip: the app live under the pill, its button's error there for an instant, and what the agent gets
+   of it, as the recorder lays it out: each frame under its number and time. */
+.screen.filmed { flex-direction: column; }
+.screen.filmed .app { flex: none; }
+.filmed .ap-clip .ap-lit { display: block; opacity: 0; }
+.filmed .ap-stop { display: inline; opacity: 0; }
+.filmed .screen-pointer { top: 34%; left: 70%; z-index: 4; }
+.declined { position: absolute; inset: 0; display: grid; place-items: center; background: #c9463d; border-radius: inherit; opacity: 0; }
+.film { padding: 8px 12px 12px; }
+.film p { position: relative; }
+/* Where the message goes, before it's there. */
+.film i { position: absolute; top: 0.2em; left: 2ch; width: 1ch; height: 1.2em; background: #e5e5e5; opacity: 0; }
+.frames { display: flex; gap: 6px; margin: 6px 0 8px; padding: 0 6px 6px; background: #000; border-radius: 6px; }
+.frame { flex: 1 1 0; min-width: 0; }
+.frame b { display: block; padding: 3px 0; font-weight: 500; white-space: nowrap; }
+.frame > span { display: grid; place-items: center; height: 76px; background: #fff; }
+.frame .pay { display: grid; place-items: center; width: 92px; height: 50px; margin: 0; padding: 0 8px; font-family: var(--sans); }
+.frame .bad { background: #c9463d; }
 .on-element { box-shadow: 0 0 0 1.5px rgba(59, 130, 246, 0.9); }
 .on-area { background: rgba(34, 197, 94, 0.14); outline: 1.5px dashed #22c55e; }
 .app .spot { width: 24px; height: 24px; }
@@ -290,6 +305,7 @@ kbd {
 .keys.after { margin: 22px 0 0; }
 .step .keys li kbd { min-width: 26px; height: 26px; padding: 0 7px; }
 .step kbd { min-width: 30px; height: 30px; }
+.step .keys .combo { margin: 0; }
 .step kbd:last-child { padding: 0 14px; }
 .step-text p, .gets-head p { margin-top: 12px; color: #3d3d42; text-wrap: pretty; }
 
@@ -563,6 +579,7 @@ h2 { font-size: var(--text-title); font-weight: 650; line-height: 1.12; letter-s
   .snap { margin-right: 0; }
   .screen-top .asides-pill { zoom: 0.76; }
   .screen:not(.marked) { padding-top: 64px; }
+  .frame .pay { zoom: 0.74; }
   .screen .note { left: 8px; }
   .screen .dots { display: none; }
   .line::before { left: 10px; }
@@ -635,9 +652,9 @@ h2 { font-size: var(--text-title); font-weight: 650; line-height: 1.12; letter-s
       </div>
     </div>
     <div class="hero-main">
-    <h1>Report bugs <span class="area"><span class="area-box" aria-hidden="true"></span>out loud<span class="spot blue" data-n="1" aria-hidden="true"></span></span> while you test.</h1>
+    <h1>Fix your app <br>without <span class="area"><span class="area-box" aria-hidden="true"></span>leaving it.<span class="spot blue" data-n="1" aria-hidden="true"></span></span></h1>
     <div class="gap" aria-hidden="true"><i class="guide first"></i><i class="guide second"></i><i class="ruler"></i><span class="tag">32 pt</span></div>
-    <p class="lede">Press <span class="combo"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd></span>, click what's wrong and say why. Press it again, and it's typed into your coding agent's chat as your own message, with the screenshot and the element you clicked.</p>
+    <p class="lede">Press <span class="combo"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd></span>, click what's wrong and say why. Press it again, and your coding agent has it: what you said, the screenshot and the element you clicked, typed into its chat as your own message.</p>
     <div class="cta">
       <a class="pill big" href="https://download.asides.mihaicristian.dev/asides.dmg" data-download><svg aria-hidden="true"><use href="#for-mac"></use></svg><span data-download-label>Download for Mac</span><svg class="drawn" viewBox="0 0 240 88" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M125 4C182 2 235 17 235 44C235 72 180 84 118 84C55 83 5 70 5 44C5 18 62 8 139 4"/></svg><span class="spot red" data-n="2" aria-hidden="true"></span></a>
       <div class="note" aria-hidden="true">
@@ -660,7 +677,7 @@ h2 { font-size: var(--text-title); font-weight: 650; line-height: 1.12; letter-s
       <div class="step-text">
         <span class="combo"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd></span>
         <h2 id="frozen">Every screen freezes.</h2>
-        <p>Opens in about 100 ms on an M4 Pro Mac, over anything on screen, under one small pill.</p>
+        <p>Any app, on every display, held still under one small pill. It takes about 100 ms on an M4 Pro Mac.</p>
       </div>
       <figure class="shot screen just" aria-label="Just after Control-Option-Space: the screen frozen under the asides pill, sending to Claude Code (shop), the pointer where it stopped over an order summary. Try the pill: nothing is sent.">
         <div class="screen-top"><div class="asides-pill tried"><button type="button" class="ap-icon" data-does="keys" aria-label="Every key"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6"/><path d="M12 16.6v.4"/></svg></button><button type="button" class="ap-mic" data-does="mic" aria-label="Microphone" aria-pressed="true"><i class="ap-lit"></i><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="ap-slash" d="M4 4l16 16"/></svg></button><button type="button" class="ap-icon ap-clip" data-does="clip" aria-label="Record a clip" aria-pressed="false"><i class="ap-lit"></i><svg viewBox="0 0 24 24"><g class="ap-cam"><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.6 21 7.8v8.4l-5.5-2.8"/></g><rect class="ap-stop" x="6" y="6" width="12" height="12" rx="2.4" fill="currentColor" stroke="none"/></svg></button><button type="button" class="ap-to" data-does="target">Claude Code (shop)</button><button type="button" class="ap-icon" data-does="restart" aria-label="Start over"><svg viewBox="0 0 24 24"><path d="M20.8 5.6v4.8H16"/><path d="M18.8 14.4a7.2 7.2 0 1 1-1.7-7.49l3.7 3.49"/></svg></button><button type="button" class="ap-send" data-does="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><button type="button" class="ap-icon" data-does="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div><p class="pill-note" aria-live="polite"></p></div>
@@ -678,7 +695,7 @@ h2 { font-size: var(--text-title); font-weight: 650; line-height: 1.12; letter-s
           <li><kbd>S</kbd>Screenshot</li>
         </ul>
         <h2 id="point">Click what's wrong. <br>Say why.</h2>
-        <p>Each pin lands at the word you said as you placed it. Measure, draw, or drag a pin's number to show where it should go.</p>
+        <p>Say "this" as you click, and the pin goes in right there, in your sentence. Measure, draw, or drag a pin's number to show where it should go.</p>
         <ul class="keys after" aria-label="More keys on the frozen screen">
           <li><kbd>⌫</kbd>Undo</li>
           <li><kbd>R</kbd>Follow up</li>
@@ -691,13 +708,30 @@ h2 { font-size: var(--text-title); font-weight: 650; line-height: 1.12; letter-s
       </figure>
     </section>
 
+    <section class="step shown" aria-labelledby="clip">
+      <div class="step-text">
+        <span class="combo"><kbd class="clip-key">K</kbd></span>
+        <h2 id="clip">Some bugs won't hold still.</h2>
+        <p>Use your app while asides records. Instead of a video, your agent gets pictures of what changed, numbered and timed, even an error that flashed for an instant.</p>
+        <ul class="keys after" aria-label="Another way to record">
+          <li><span class="combo"><kbd>⌘</kbd><kbd>K</kbd></span>Just a pin's area, from its card</li>
+        </ul>
+      </div>
+      <figure class="shot screen filmed" role="img" aria-label="A clip: with asides recording, Pay now is clicked and flashes Declined for a tenth of a second. Your agent's chat gets three frames, at 0.00, 1.40 and 1.50 seconds, the second reading Declined.">
+        <div class="screen-top"><div class="asides-pill"><span class="ap-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6"/><path d="M12 16.6v.4"/></svg></span><span class="ap-mic"><i class="ap-lit"></i><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span><span class="ap-icon ap-clip"><i class="ap-lit"></i><svg viewBox="0 0 24 24"><g class="ap-cam"><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.6 21 7.8v8.4l-5.5-2.8"/></g><rect class="ap-stop" x="6" y="6" width="12" height="12" rx="2.4" fill="currentColor" stroke="none"/></svg></span><span class="ap-to">Claude Code (shop)</span><span class="ap-icon"><svg viewBox="0 0 24 24"><path d="M20.8 5.6v4.8H16"/><path d="M18.8 14.4a7.2 7.2 0 1 1-1.7-7.49l3.7 3.49"/></svg></span><span class="ap-send"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="ap-icon"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></span></div></div>
+        <div class="app"><span class="app-title">Order summary</span><div class="items"><p><i style="background:#e6dcc6"></i><span>Linen tote</span><span>$48.00</span></p><p><i style="background:#a9c2a2"></i><span>Notebook × 2</span><span>$24.00</span></p></div><div class="total"><span>Total</span><span>$72.00</span></div><div class="pay">Pay now · $72.00<span class="declined">Declined</span></div></div>
+        <div class="term"><p class="chat-bar">shop — claude — 96×34</p><div class="film"><p>&gt; <span class="sent">[Image #1]</span><i></i></p><div class="frames"><span class="frame"><b>1&ensp;0.00s</b><span><span class="pay">Pay now · $72.00</span></span></span><span class="frame"><b>2&ensp;1.40s</b><span><span class="pay bad">Declined</span></span></span><span class="frame"><b>3&ensp;1.50s</b><span><span class="pay">Pay now · $72.00</span></span></span></div><p><b>**Clip:**</b> 3 frames, what changed in Safari over 3.0 s… Frame 2 showed for only an instant.</p></div></div>
+        <svg class="screen-pointer" viewBox="0 0 24 24"><path d="M5 3v16.2l4.3-4.1 2.8 6.5 3-1.3-2.8-6.4h6z" fill="#000" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+      </figure>
+    </section>
+
     <section class="step gets" aria-labelledby="gets">
       <div class="gets-body">
         <div class="gets-side">
         <div class="gets-head">
           <span class="combo"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>Space</kbd></span>
           <h2 id="gets">It's in your agent's chat.</h2>
-          <p>As your own message, typed in the way you would, with your voice and your annotations already in place. Nothing to connect, nothing listening.</p>
+          <p>Typed in as your own message: your words, pins and measurements, in the order you went. There's nothing to install in the agent.</p>
         </div>
         <div class="sources">
           <div class="source place">
@@ -743,30 +777,29 @@ h2 { font-size: var(--text-title); font-weight: 650; line-height: 1.12; letter-s
           <div class="chat-prompt" aria-hidden="true">&gt;<i></i></div>
         </figure>
       </div>
-      <p class="works"><span>Works with</span> <b>Claude Code</b> <b>Codex</b> <b>OpenCode</b> <b>Gemini CLI</b> <b>Antigravity CLI</b> <b>Qwen Code</b></p>
+      <p class="works"><span>Works with</span> <b>Claude Code</b> <b>Codex</b> <b>OpenCode</b> <b>Gemini CLI</b> <b>Antigravity CLI</b> <b>Qwen Code</b> <a href="https://github.com/mihaicristianfarcas/asides/blob/main/guide/tested.md#agents">and 17 more</a></p>
     </section>
   </div>
 
   <section class="section split" aria-labelledby="features">
     <header>
       <h2 id="features">More than a screenshot.</h2>
-      <p class="sub">On anything on screen.</p>
+      <p class="sub">In any app, not just the browser.</p>
     </header>
     <ul class="list">
-      <li><b>Into the chat you're in</b><span>The session you typed into last: Claude Code, Codex, Gemini CLI and 20 more.</span></li>
-      <li><b>Nothing to install in it</b><span>Typed in as you would, in Terminal, iTerm, Ghostty, WezTerm or Diri, or tmux anywhere; on Windows and Linux, other terminals too.</span></li>
-      <li><b>Or a new session</b><span>Pick an agent and a directory: it starts there, with the aside as its first message.</span></li>
+      <li><b>Into the chat you're in</b><span>The session you typed into last, in Claude Code, Codex, Gemini CLI or 20 more.</span></li>
+      <li><b>Or a new session</b><span>Pick an agent and a directory: it starts there, with your aside as its first message.</span></li>
+      <li><b>Nothing to install in the agent</b><span>asides types as you would: in Terminal, iTerm, Ghostty, WezTerm or Diri, in tmux anywhere, and in other terminals on Windows and Linux.</span></li>
       <li><b>Point, don't describe</b><span>Click an element or drag over an area: its name, page and place go with your words.</span></li>
-      <li><b>Show where it should go</b><span>Drag a pin's number: a copy lands where you drop it, with an arrow, and the pin says where to.</span></li>
-      <li><b>Measure anything</b><span>Distances, sizes and guides, in any app, not just the browser.</span></li>
+      <li><b>Show where it should go</b><span>Drag a pin's number: a copy lands where you drop it, with an arrow to it.</span></li>
+      <li><b>Measure anything</b><span>Distances, sizes and guides, to the pixel.</span></li>
       <li><b>Draw and crop</b><span>Circle, underline or point with an arrow, or take just part of the screen.</span></li>
-      <li><b>Talk, or type</b><span>Each pin lands at the word you said as you placed it. Muted, each opens a card to type in.</span></li>
-      <li><b>Freeze, use, freeze again</b><span>Opens in about 100 ms on an M4 Pro Mac. One aside holds every freeze, in the order you went.</span></li>
-      <li><b>Record what happens</b><span><kbd>K</kbd> records a clip, live: each screen the app settled on, timed, or just a pin's area.</span></li>
-      <li><b>Check the fix</b><span><kbd>R</kbd> brings back the last aside's pins to follow up on; your agent can look again at what each was on.</span></li>
-      <li><b>Local, verbatim and free</b><span>Whisper on your own computer, word for word, in any language. No account, no audio sent.</span></li>
-      <li><b>A history, not files</b><span>Every aside kept on your computer for 30 days, to read or send again.</span></li>
-      <li><b>From the keyboard</b><span>Tab through pins and sessions, or press a pin's number. <kbd>?</kbd> shows every key.</span></li>
+      <li><b>Talk, or type</b><span>Mute the microphone, and each new pin opens a card to type in.</span></li>
+      <li><b>Freeze, use, freeze again</b><span><span class="combo"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>P</kbd></span> brings the live screen back, then freezes it again. One aside holds it all, in order.</span></li>
+      <li><b>Check the fix</b><span><kbd>R</kbd> brings back the last aside's pins, to follow up on. Your agent can look again at what each was on.</span></li>
+      <li><b>Local, verbatim and free</b><span>Whisper writes down what you said, word for word, on your own computer. No account, no audio sent.</span></li>
+      <li><b>Every aside is kept</b><span>On your computer, for 30 days, to search, read or send again.</span></li>
+      <li><b>From the keyboard</b><span>Tab through sessions and pins, or press a pin's number. <kbd>?</kbd> shows every key.</span></li>
     </ul>
   </section>
 
@@ -898,6 +931,10 @@ copilot mcp add asides -- asides mcp</code></pre><button class="copy" type="butt
         <div class="a"><p>No, on anything on screen. A pin names the element under it (<code>button "Save"</code>), and in browsers the page and a CSS-like location too. Where an app doesn't say, a pin is still a numbered point on the screenshot.</p></div>
       </details>
       <details>
+        <summary>Can it show a bug that moves?<span class="x" aria-hidden="true"></span></summary>
+        <div class="a"><p>Yes. Press <kbd>K</kbd> and use your app, for up to a minute. Your agent gets each screen it settled on, a frame of each movement between them, and anything that flashed for an instant, as numbered and timed pictures. <span class="combo"><kbd>⌘</kbd><kbd>K</kbd></span> in a pin's card records only that pin's part of the screen.</p></div>
+      </details>
+      <details>
         <summary>Do I have to talk?<span class="x" aria-hidden="true"></span></summary>
         <div class="a"><p>No. Mute the microphone, and each new pin opens a card to type in; hold Space when you do want to talk. Pins, measuring and screenshots work without a voice model.</p></div>
       </details>
@@ -911,7 +948,7 @@ copilot mcp add asides -- asides mcp</code></pre><button class="copy" type="butt
       </details>
       <details>
         <summary>What permissions does it need?<span class="x" aria-hidden="true"></span></summary>
-        <div class="a"><p>On a Mac, the microphone, and Screen Recording to freeze the screen. Automation the first time it types into Terminal, iTerm or Ghostty (Diri, WezTerm and tmux need none). Accessibility names what's under each pin; pins work without it. On Windows, only the microphone. On Linux, GNOME on Wayland asks once before the first screenshot, and where the system restricts typing into terminals, setup asks you to allow a small helper.</p></div>
+        <div class="a"><p>On a Mac, the microphone, and Screen Recording to freeze the screen. Automation the first time it types into Terminal, iTerm or Ghostty (Diri, WezTerm and tmux need none). Accessibility names what's under each pin; pins work without it. On Windows, only the microphone. On Linux, GNOME on Wayland asks once before the first screenshot, a Wayland desktop asks which screen to share for the first clip, and where the system restricts typing into terminals, setup asks you to allow a small helper.</p></div>
       </details>
       <details>
         <summary>Is it signed?<span class="x" aria-hidden="true"></span></summary>
@@ -1478,6 +1515,91 @@ copilot mcp add asides -- asides mcp</code></pre><button class="copy" type="butt
     });
     moved.observe(hero);
     moved.observe(button);
+  }
+})();
+</script>
+<script>
+(() => {
+  // The clip, played: K, the button clicked, its error there for a tenth of a second, the pill's square,
+  // and what the agent gets. Each element has one animation as long as the whole, so they stay
+  // together; they run while the figure is seen. Without motion it shows what it ends on.
+  const figure = document.querySelector('.filmed');
+  if (!document.documentElement.classList.contains('plays') || !('IntersectionObserver' in window)) return;
+  const $ = (selector) => figure.querySelector(selector);
+  const [LENGTH, KEY, CLICK, STOP, SENT] = [10500, 900, 2300, 3900, 4600];
+  const FLASH = 100;
+  const MOVE = 'cubic-bezier(0.4, 0, 0.3, 1)';
+  const EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
+  const END = LENGTH - 300;
+  let scene = [];
+  let seen = false;
+
+  // Steps are [when, what, the easing to the next].
+  const play = (el, steps) => {
+    const frames = steps.map(([ms, style, easing = 'linear']) => ({ ...style, offset: ms / LENGTH, easing }));
+    scene.push(el.animate(frames, { duration: LENGTH, iterations: Infinity }));
+  };
+  // There from one moment to another.
+  const between = (el, from, to, fade = 1) => play(el, [[0, { opacity: 0 }], [from, { opacity: 0 }], [from + fade, { opacity: 1 }], [to, { opacity: 1 }], [to + fade, { opacity: 0 }], [LENGTH, { opacity: 0 }]]);
+  // In at its moment, and gone by the end.
+  const arrive = (el, ms, from) => play(el, [[0, { opacity: 0, transform: from }], [ms, { opacity: 0, transform: from }, EASE], [ms + 320, { opacity: 1, transform: 'none' }], [END, { opacity: 1, transform: 'none' }], [END + 200, { opacity: 0, transform: 'none' }], [LENGTH, { opacity: 0, transform: 'none' }]]);
+
+  function build() {
+    const time = scene[0]?.currentTime ?? 0;
+    for (const a of scene) a.cancel();
+    scene = [];
+    const pointer = $('.screen-pointer');
+    const home = pointer.getBoundingClientRect();
+    // Its tip is at 5, 3 of its 24.
+    const on = (el, fx, fy) => {
+      const r = el.getBoundingClientRect();
+      return `translate(${(r.left + r.width * fx - home.left - 5).toFixed(1)}px, ${(r.top + r.height * fy - home.top - 3).toFixed(1)}px)`;
+    };
+    const [rest, pay, stop] = ['translate(0px, 0px)', on($('.app .pay'), 0.62, 0.6), on($('.ap-clip'), 0.5, 0.5)];
+    const down = (at) => `${at} scale(0.86)`;
+    const up = (at) => `${at} scale(1)`;
+    play(pointer, [
+      [0, { transform: up(rest) }], [KEY + 400, { transform: up(rest) }, MOVE],
+      [CLICK - 220, { transform: up(pay) }], [CLICK - 90, { transform: up(pay) }], [CLICK, { transform: down(pay) }], [CLICK + 120, { transform: up(pay) }],
+      [CLICK + 700, { transform: up(pay) }, MOVE],
+      [STOP - 220, { transform: up(stop) }], [STOP - 90, { transform: up(stop) }], [STOP, { transform: down(stop) }], [STOP + 120, { transform: up(stop) }],
+      [SENT + 900, { transform: up(stop) }, MOVE], [SENT + 1700, { transform: up(rest) }], [LENGTH, { transform: up(rest) }],
+    ]);
+    const key = { transform: 'none', backgroundColor: '#fff', boxShadow: '0 1px 0 #cfcfd6' };
+    const pressed = { transform: 'translateY(1px)', backgroundColor: '#c2d6f6', boxShadow: '0 0 0 #cfcfd6' };
+    play(document.querySelector('.clip-key'), [[0, key], [KEY - 100, key], [KEY, pressed], [KEY + 250, pressed], [KEY + 360, key], [LENGTH, key]]);
+    between($('.ap-clip .ap-lit'), KEY, STOP, 120);
+    between($('.ap-stop'), KEY, STOP);
+    play($('.ap-cam'), [[0, { opacity: 1 }], [KEY, { opacity: 1 }], [KEY + 1, { opacity: 0 }], [STOP, { opacity: 0 }], [STOP + 1, { opacity: 1 }], [LENGTH, { opacity: 1 }]]);
+    between($('.declined'), CLICK, CLICK + FLASH);
+    play($('.film i'), [[0, { opacity: 1 }], [SENT, { opacity: 1 }], [SENT + 1, { opacity: 0 }], [END + 200, { opacity: 0 }], [END + 201, { opacity: 1 }], [LENGTH, { opacity: 1 }]]);
+    arrive($('.sent'), SENT, 'none');
+    arrive($('.frames'), SENT + 120, 'translateY(4px)');
+    figure.querySelectorAll('.frame').forEach((f, i) => arrive(f, SENT + 320 + i * 260, 'translateY(4px)'));
+    arrive($('.film > p:last-child'), SENT + 1300, 'translateY(4px)');
+    for (const a of scene) {
+      a.pause();
+      a.currentTime = time;
+    }
+    sync();
+  }
+  function sync() {
+    for (const a of scene) {
+      if (seen && !document.hidden) a.play();
+      else a.pause();
+    }
+  }
+  build();
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; sync(); }, { threshold: 0.35 }).observe(figure);
+  document.addEventListener('visibilitychange', sync);
+  // A new width moves what the pointer goes to.
+  let width = figure.offsetWidth;
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(() => {
+      if (figure.offsetWidth === width) return;
+      width = figure.offsetWidth;
+      build();
+    }).observe(figure);
   }
 })();
 </script>
