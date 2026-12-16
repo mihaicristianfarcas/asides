@@ -22,20 +22,22 @@ use asides_core::measure::{Frame, Tolerance};
 use asides_core::overlay::{MARKER, Part, Placed, Restore, Saved, Session, Tool, lookups, move_lookup};
 use futures::StreamExt;
 use gpui::{
-    AnyElement, AnyWindowHandle, App, Bounds, Context, CursorStyle, DispatchPhase, Div, Entity, FocusHandle, Focusable,
-    FontWeight, Hitbox, HitboxBehavior, Hsla, ImageSource, KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, RenderImage, Rgba, ScrollHandle,
-    SharedString, Stateful, Window, canvas, deferred, div, img, point, prelude::*, px, svg, transparent_black,
+    AnyElement, AnyWindowHandle, App, Bounds, Context, Corner, CursorStyle, DispatchPhase, Div, Entity, FocusHandle,
+    Focusable, FontWeight, Hitbox, HitboxBehavior, Hsla, ImageSource, KeyDownEvent, KeyUpEvent, Modifiers,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
+    RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Window, anchored, canvas, deferred, div, img, point,
+    prelude::*, px, svg, transparent_black,
 };
 
 use crate::controls::{self, Fade, Glide, Note, Slot, Theme, fade_in};
 use crate::export::{self, Exporter};
 use crate::faces::{
-    CLIP_TIP_HEIGHT, CLIP_TIP_WIDTH, ClipStop, Emphasis, PILL_GAP, Prim, agent_segment, agents_track, arrow_prims,
-    button_face, card_button, card_camera, card_cluster, card_tool, choose_folder_content, clip_face, clip_tip_face,
-    clip_tip_place, clip_tip_status, folder_content, glass_panel, group, help_face, icon, intent_dot, keys_sheet_face,
-    label_at, list_hairline, list_heading, list_lines, list_panel, list_row_face, list_rows, marker_face, mic_face,
-    new_session_row, paint, pill_row, pill_tint, sep, talk_face, target_name, tool_box, tool_face, tool_icon,
+    CLIP_TIP_HEIGHT, CLIP_TIP_WIDTH, ClipStop, Emphasis, PILL_GAP, Prim, agent_picker, agent_segment, agents_track,
+    arrow_prims, button_face, card_button, card_camera, card_cluster, card_tool, choose_folder_content, clip_face,
+    clip_tip_face, clip_tip_place, clip_tip_status, folder_content, glass_panel, group, help_face, icon, intent_dot,
+    keys_sheet_face, label_at, list_hairline, list_heading, list_lines, list_panel, list_row_face, list_rows,
+    marker_face, mic_face, new_session_row, paint, pill_row, pill_tint, sep, talk_face, target_name, tool_box,
+    tool_face, tool_icon,
 };
 use crate::input::{self, TextInput};
 use crate::{finish, glass, io, style};
@@ -348,8 +350,14 @@ pub struct Overlay {
     list_left_at: Option<Instant>,
     /// Where its rows are scrolled to (its bar), past `LIST_ROWS_HEIGHT`.
     list_scroll: ScrollHandle,
-    /// The agent a new session starts (the list's chips).
+    /// The agent a new session starts (the list's segmented control or dropdown).
     new_agent: AgentKind,
+    /// The new-session agent dropdown (when too many agents are installed for a single row).
+    agent_menu: Fade,
+    /// Which item is lit inside the agent dropdown (hover or arrows).
+    agent_lit: Option<usize>,
+    /// Where the agent dropdown button was last drawn, to anchor its floating menu.
+    agent_picker_bounds: Option<Bounds<Pixels>>,
     /// Choose Folder… was clicked (the clock opens the panel, after the click), or its panel shows.
     pub folder_asked: bool,
     pub folder_panel: bool,
@@ -545,6 +553,9 @@ impl Overlay {
             folder_asked: false,
             folder_panel: false,
             new_agent: spec.targets.agents.first().copied().unwrap_or(AgentKind::Claude),
+            agent_menu: Fade::default(),
+            agent_lit: None,
+            agent_picker_bounds: None,
             asked_model: false,
             recording,
             level: Level::default(),
@@ -953,7 +964,9 @@ impl Overlay {
         self.hover_open = None;
         self.list.set(open);
         if !open {
-            (self.list_hovered, self.list_left_at, self.list_lit, self.list_reveal) = (false, None, None, false);
+            self.agent_menu.set(false);
+            (self.list_hovered, self.list_left_at, self.list_lit, self.list_reveal, self.agent_lit) =
+                (false, None, None, false, None);
         }
     }
 
@@ -1022,6 +1035,27 @@ impl Overlay {
     fn list_key(&mut self, key: &str, mods: Mods) -> bool {
         if mods != Mods::default() {
             return false;
+        }
+        if self.agent_menu.is_open() {
+            let agents = &self.spec.targets.agents;
+            match key {
+                "up" | "down" | "home" | "end" => {
+                    self.agent_lit = controls::step(key, self.agent_lit, agents.len(), false);
+                }
+                "enter" => {
+                    if let Some(&agent) = self.agent_lit.and_then(|i| agents.get(i)) {
+                        self.new_agent = agent;
+                    }
+                    self.agent_menu.set(false);
+                    self.agent_lit = None;
+                }
+                "escape" => {
+                    self.agent_menu.set(false);
+                    self.agent_lit = None;
+                }
+                _ => return false,
+            }
+            return true;
         }
         let choices = self.list_choices();
         match key {
@@ -3294,6 +3328,12 @@ enum Pick {
     ChooseFolder,
 }
 
+/// Whether `agents` fit cleanly in a single-row segmented control beside the "New session" heading
+/// inside `LIST_WIDTH`. More or longer names use a normal dropdown instead.
+fn agents_fit_inline(agents: &[AgentKind]) -> bool {
+    agents.len() <= 3 && agents.iter().map(|a| a.name().len()).sum::<usize>() <= 31
+}
+
 /// The pill's list, a menu under it: the sessions running (the ones asides can't type into, dimmed,
 /// with why), a new session (the agent, then the folder, or Choose Folder…), and History only. Its
 /// rows keep their height (`flex_none`): past `LIST_ROWS_HEIGHT` it scrolls (a truncated line can
@@ -3356,37 +3396,163 @@ fn targets_list(overlay: &Entity<Overlay>, o: &Overlay, glide: &Glide) -> AnyEle
     if targets.looking {
         rows.push(row("looking".into(), false, false, lines("Looking for sessions…".into(), None), None));
     }
+    let mut agent_menu: Option<AnyElement> = None;
     if !targets.agents.is_empty() {
         if !rows.is_empty() {
             rows.push(hairline());
         }
-        // The agent a new session starts: a segmented control beside the heading.
-        // Its glass pill slides to the agent picked.
-        let segments = targets.agents.iter().enumerate().map(|(i, &agent)| {
-            let pick = overlay.clone();
-            let on = agent == o.new_agent;
-            agent_segment(agent.name(), on, t)
-                .id(SharedString::from(format!("agent-{}", agent.program())))
+        let inline = agents_fit_inline(&targets.agents);
+        if inline {
+            // The agent a new session starts: a single-row segmented control beside the heading.
+            // Its glass pill slides to the agent picked.
+            let segments = targets.agents.iter().enumerate().map(|(i, &agent)| {
+                let pick = overlay.clone();
+                let on = agent == o.new_agent;
+                agent_segment(agent.name(), on, t)
+                    .id(SharedString::from(format!("agent-{}", agent.program())))
+                    .relative()
+                    .child(glide.item(i))
+                    .when(!on, |d| d.cursor_pointer().hover(|s| s.text_color(t.primary)))
+                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        cx.stop_propagation();
+                        pick.update(cx, |o, cx| {
+                            o.new_agent = agent;
+                            cx.notify();
+                        });
+                    })
+            });
+            let track = agents_track(t)
+                .child(glide.layer(
+                    targets.agents.iter().position(|&a| a == o.new_agent),
+                    t.selected,
+                    t.selected_stroke,
+                    5.,
+                ))
+                .children(segments);
+            rows.push(new_session_row(track, t));
+        } else {
+            let (toggle, measure_btn) = (overlay.clone(), overlay.clone());
+            let open = o.agent_menu.is_open();
+            let menu_shown = o.agent_menu.shown();
+            let picker = agent_picker(o.new_agent.name(), open, t)
+                .id("agent-picker")
                 .relative()
-                .child(glide.item(i))
-                .when(!on, |d| d.cursor_pointer().hover(|s| s.text_color(t.primary)))
+                .cursor_pointer()
+                .when(!open, |d| d.hover(|s| s.bg(t.selected).border_color(t.selected_stroke)))
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     cx.stop_propagation();
-                    pick.update(cx, |o, cx| {
-                        o.new_agent = agent;
+                    toggle.update(cx, |o, cx| {
+                        let next = !o.agent_menu.is_open();
+                        o.agent_menu.set(next);
+                        o.agent_lit = None;
+                        o.list_hovered = false;
+                        o.list_left_at = None;
                         cx.notify();
                     });
                 })
-        });
-        let track = agents_track(t)
-            .child(glide.layer(
-                targets.agents.iter().position(|&a| a == o.new_agent),
-                t.selected,
-                t.selected_stroke,
-                5.,
-            ))
-            .children(segments);
-        rows.push(new_session_row(track, t));
+                .child(measured(move |bounds, cx| measure_btn.update(cx, |o, _| o.agent_picker_bounds = Some(bounds))));
+            rows.push(new_session_row(picker, t));
+            if menu_shown > 0.0 {
+                let menu_rows = targets.agents.iter().enumerate().map(|(i, &agent)| {
+                    let (pick, point) = (overlay.clone(), overlay.clone());
+                    let chosen = agent == o.new_agent;
+                    let lit = o.agent_lit == Some(i);
+                    list_row_face(chosen, lit, true, lines(agent.name().into(), None), t)
+                        .id(SharedString::from(format!("agent-choice-{i}")))
+                        .h(px(26.))
+                        .min_h(px(26.))
+                        .py(px(0.))
+                        .cursor_pointer()
+                        .on_hover(move |over, _, cx| {
+                            if *over {
+                                point.update(cx, |o, cx| {
+                                    o.agent_lit = Some(i);
+                                    cx.notify();
+                                });
+                            }
+                        })
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            cx.stop_propagation();
+                            pick.update(cx, |o, cx| {
+                                o.new_agent = agent;
+                                o.agent_menu.set(false);
+                                o.agent_lit = None;
+                                cx.notify();
+                            });
+                        })
+                });
+                let close = overlay.clone();
+                let btn_bounds = o.agent_picker_bounds;
+                let est_h = (targets.agents.len() as f32 * 26.0 + 10.0).min(240.0);
+                // Open below the button when it fits; otherwise flip above so it never covers the
+                // button itself.
+                let (anchor_corner, anchor_pos, max_menu_h, above) = match (btn_bounds, o.list_bounds) {
+                    (Some(b), Some(list)) => {
+                        let space_below = f32::from(list.bottom() - b.bottom()) - 12.0;
+                        let space_above = f32::from(b.top() - list.top()) - 12.0;
+                        if space_below >= est_h || space_below >= space_above {
+                            (
+                                Corner::TopRight,
+                                Some(point(b.right(), b.bottom() + px(4.))),
+                                (space_below - 10.0).clamp(80., 240.),
+                                false,
+                            )
+                        } else {
+                            (
+                                Corner::BottomRight,
+                                Some(point(b.right(), b.top() - px(4.))),
+                                (space_above - 10.0).clamp(80., 240.),
+                                true,
+                            )
+                        }
+                    }
+                    (Some(b), None) => (Corner::TopRight, Some(point(b.right(), b.bottom() + px(4.))), 240.0, false),
+                    (None, _) => (Corner::TopRight, None, 240.0, false),
+                };
+                let min_w = btn_bounds.map_or(120.0, |b| f32::from(b.size.width));
+                let slide = px((1.0 - menu_shown) * if above { 4.0 } else { -4.0 });
+                agent_menu = Some(
+                    deferred(
+                        anchored()
+                            .anchor(anchor_corner)
+                            .when_some(anchor_pos, |a, at| a.position(at))
+                            .snap_to_window_with_margin(px(8.))
+                            .child(
+                                div().mt(slide).opacity(menu_shown).occlude().child(
+                                    controls::floating(t)
+                                        .min_w(px(min_w))
+                                        .max_w(px(240.))
+                                        .p(px(4.))
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                        .on_mouse_down_out(move |e, _, cx| {
+                                            if btn_bounds.is_some_and(|b| b.contains(&e.position)) {
+                                                return;
+                                            }
+                                            close.update(cx, |o, cx| {
+                                                if o.agent_menu.is_open() {
+                                                    o.agent_menu.set(false);
+                                                    o.agent_lit = None;
+                                                    cx.notify();
+                                                }
+                                            });
+                                        })
+                                        .child(
+                                            div()
+                                                .id("agent-menu-rows")
+                                                .max_h(px(max_menu_h))
+                                                .overflow_y_scroll()
+                                                .flex()
+                                                .flex_col()
+                                                .children(menu_rows),
+                                        ),
+                                ),
+                            ),
+                    )
+                    .with_priority(10)
+                    .into_any_element(),
+                );
+            }
+        }
         for (i, (dir, name)) in o.list_folders().into_iter().enumerate() {
             let path = asides_core::paths::tilde(&dir);
             let target = Target::New { agent: o.new_agent, dir };
@@ -3434,6 +3600,7 @@ fn targets_list(overlay: &Entity<Overlay>, o: &Overlay, glide: &Glide) -> AnyEle
                 .children(rows),
         )
         .child(controls::scrollbar("targets-bar", &o.list_scroll, t))
+        .children(agent_menu)
         .child(measured(move |bounds, cx| measure.update(cx, |o, _| o.list_bounds = Some(bounds))))
         .into_any_element()
 }
@@ -4048,7 +4215,7 @@ impl Render for ToolbarView {
         self.sheet_shown = sheet;
         let o = self.overlay.read(cx);
         // Fading or growing, it's drawn every frame.
-        if o.list.moving() || o.keys_sheet.moving() || !o.level.settled() || o.pill_moving() {
+        if o.list.moving() || o.keys_sheet.moving() || o.agent_menu.moving() || !o.level.settled() || o.pill_moving() {
             window.request_animation_frame();
         }
         // As big as the pill and its list: its window fits them. Until it does, the pill stays in

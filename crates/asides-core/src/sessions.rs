@@ -4,8 +4,9 @@
 //! nothing has to listen.
 //!
 //! The app hosting a session is told by the environment the agent was started with: Terminal,
-//! Ghostty and iTerm set `TERM_PROGRAM`; Diri sets `DIRIJOR_SESSION_ID` (and no `TERM_PROGRAM`, so a
-//! terminal's own wins over one inherited from Diri). What takes text itself comes before the app
+//! Ghostty and iTerm set `TERM_PROGRAM`; Diri 2 sets `TERM_PROGRAM=Diri`, `DIRI_SESSION_ID` and
+//! `DIRI_SOCKET` (Diri 1 sets `DIRIJOR_SESSION_ID` and no `TERM_PROGRAM`, so another terminal's own
+//! wins over one inherited from Diri). What takes text itself comes before the app
 //! showing it (`Host::taking_text`): a pane of tmux, Zellij or GNU screen in any terminal, a terminal
 //! of Neovim, WezTerm, kitty with its remote control on. Which of those runs the agent, when its
 //! variables say several, its processes tell: the nearest of them above it. The session the user
@@ -53,8 +54,13 @@ pub enum Host {
     Ghostty,
     /// iTerm: its session is found by the terminal device, as Terminal's tab.
     ITerm,
-    /// Diri: its session id.
-    Diri { session: String },
+    /// Diri: its session id, and for Diri 2 its daemon socket (`DIRI_SOCKET`; `None` for Diri 1,
+    /// which uses `dirijor`).
+    Diri {
+        session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        socket: Option<String>,
+    },
     /// An app asides can't type into (Warp, VS Code…), as `TERM_PROGRAM` names it.
     Other { name: String },
     /// A console on Windows, in whichever app shows it (Windows Terminal, a console window, VS
@@ -127,15 +133,24 @@ impl Host {
         if let Some(host) = Host::taking_text(env, innermost) {
             return host;
         }
+        let diri = || {
+            let id = env
+                .get("DIRI_SESSION_ID")
+                .filter(|v| !v.is_empty())
+                .or_else(|| env.get("DIRIJOR_SESSION_ID").filter(|v| !v.is_empty()))?;
+            let socket = env.get("DIRI_SOCKET").filter(|v| !v.is_empty()).cloned();
+            Some(Host::Diri { session: id.clone(), socket })
+        };
         match env.get("TERM_PROGRAM").map(String::as_str) {
             Some("Apple_Terminal") => Host::Terminal,
             Some("ghostty") => Host::Ghostty,
             Some("iTerm.app") => Host::ITerm,
+            Some("Diri") => diri().unwrap_or_else(|| Host::Other { name: "Diri".into() }),
             Some("vscode") => Host::Other { name: "VS Code".into() },
             Some("WarpTerminal") => Host::Other { name: "Warp".into() },
             Some(other) if !other.is_empty() => Host::Other { name: other.into() },
-            _ => match env.get("DIRIJOR_SESSION_ID") {
-                Some(id) if !id.is_empty() => Host::Diri { session: id.clone() },
+            _ => match diri() {
+                Some(host) => host,
                 // kitty sets no `TERM_PROGRAM`; without its remote control it takes no text.
                 _ if env.get("KITTY_WINDOW_ID").is_some_and(|id| !id.is_empty()) => {
                     Host::Other { name: "kitty".into() }
@@ -1017,10 +1032,33 @@ mod tests {
         let procs = [
             proc(10, 1, Some("ttys001"), "claude", &[("DIRIJOR_SESSION_ID", "s_1"), ("TERM", "xterm")]),
             proc(11, 10, Some("ttys001"), "claude --print hi", &[]),
+            proc(
+                15,
+                1,
+                Some("ttys010"),
+                "agy",
+                &[
+                    ("TERM_PROGRAM", "Diri"),
+                    ("DIRI_SESSION_ID", "dt_1"),
+                    ("DIRIJOR_SESSION_ID", "dt_1"),
+                    ("DIRI_SOCKET", "/Users/me/.diri-odin/daemon.sock"),
+                ],
+            ),
             proc(20, 1, Some("ttys002"), "codex", &[("TERM_PROGRAM", "Apple_Terminal")]),
             proc(21, 20, Some("ttys002"), "codex", &[("TERM_PROGRAM", "Apple_Terminal")]),
             proc(30, 1, None, "codex app-server", &[]),
-            proc(40, 1, Some("ttys004"), "opencode", &[("TERM_PROGRAM", "ghostty"), ("DIRIJOR_SESSION_ID", "s_2")]),
+            proc(
+                40,
+                1,
+                Some("ttys004"),
+                "opencode",
+                &[
+                    ("TERM_PROGRAM", "ghostty"),
+                    ("DIRI_SESSION_ID", "dt_2"),
+                    ("DIRIJOR_SESSION_ID", "s_2"),
+                    ("DIRI_SOCKET", "/Users/me/.diri-odin/daemon.sock"),
+                ],
+            ),
             proc(50, 1, Some("ttys005"), "claude -p hello", &[("TERM_PROGRAM", "ghostty")]),
             proc(60, 1, Some("ttys006"), "node /opt/homebrew/bin/gemini", &[("TERM_PROGRAM", "WarpTerminal")]),
             proc(70, 1, Some("ttys007"), "codex exec fix", &[("TERM_PROGRAM", "ghostty")]),
@@ -1038,7 +1076,12 @@ mod tests {
         assert_eq!(
             summary,
             [
-                (10, AgentKind::Claude, Host::Diri { session: "s_1".into() }),
+                (10, AgentKind::Claude, Host::Diri { session: "s_1".into(), socket: None }),
+                (
+                    15,
+                    AgentKind::Antigravity,
+                    Host::Diri { session: "dt_1".into(), socket: Some("/Users/me/.diri-odin/daemon.sock".into()) },
+                ),
                 (20, AgentKind::Codex, Host::Terminal),
                 // A terminal's own program wins over a Diri id it inherited.
                 (40, AgentKind::OpenCode, Host::Ghostty),

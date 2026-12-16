@@ -483,29 +483,65 @@ pub fn list_hairline(t: Theme) -> AnyElement {
     div().flex_none().h(px(1.)).mx(px(8.)).my(px(4.)).bg(t.hairline).into_any_element()
 }
 
-/// New session's heading, the agents beside it (`agents`, a segmented control's track).
-pub fn new_session_row(agents: Div, t: Theme) -> AnyElement {
+/// New session's heading, with the agents' picker (`agents`, a segmented control or a pop-up
+/// button) beside it on one row.
+pub fn new_session_row(agents: impl IntoElement, t: Theme) -> AnyElement {
     div()
         .flex_none()
+        .w_full()
         .flex()
         .items_center()
         .justify_between()
-        .gap(px(12.))
-        .pr(px(4.))
-        .child(list_heading("New session", t))
+        .gap(px(8.))
+        .px(px(8.))
+        .pt(px(6.))
+        .pb(px(4.))
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.secondary)
+                .child("New session"),
+        )
         .child(agents)
         .into_any_element()
 }
 
 /// The agents' segmented control, without its segments: a glass pill slides to the one picked.
 pub fn agents_track(t: Theme) -> Div {
-    div().relative().flex().p(px(2.)).gap(px(2.)).rounded(px(7.)).bg(t.hover)
+    div().relative().flex_none().flex().p(px(2.)).gap(px(2.)).rounded(px(7.)).bg(t.hover)
+}
+
+/// Compact pop-up button for the new-session agent when too many agents are installed for a
+/// single-row segmented control.
+pub fn agent_picker(name: &'static str, open: bool, t: Theme) -> Div {
+    div()
+        .flex_none()
+        .h(px(24.))
+        .pl(px(9.))
+        .pr(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(5.))
+        .rounded(px(7.))
+        .border_1()
+        .bg(if open { t.selected } else { t.hover })
+        .border_color(if open { t.selected_stroke } else { transparent_black() })
+        .text_size(px(11.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.primary)
+        .child(div().whitespace_nowrap().child(name))
+        .child(svg().path("icons/chevron-up-down.svg").size(px(12.)).text_color(t.secondary))
 }
 
 /// An agent in it (`on`: picked; the overlay draws its glass pill as a layer that slides, Help on
 /// it).
 pub fn agent_segment(name: &'static str, on: bool, t: Theme) -> Div {
     div()
+        .flex_none()
+        .whitespace_nowrap()
         .h(px(20.))
         .px(px(8.))
         .flex()

@@ -4,11 +4,14 @@
 //! message.
 //!
 //! Measured on 2026-10-18 with Claude Code, Codex and OpenCode in each app:
-//! - **Diri**: `dirijor session send --no-submit` types the text as it is, so it goes between
-//!   bracketed-paste markers (typed bare, text longer than a pty's input queue, 1,022 bytes, lost
-//!   all but its last part in Claude Code), and `session key` presses keys. A screenshot goes in with the clipboard
-//!   and Ctrl+V, which all three agents attach (a pasted path stays text in Claude Code and OpenCode
-//!   there).
+//! - **Diri**: Diri 2 (`diri-odin`, `DIRI_SOCKET` set) takes raw terminal input over its terminal
+//!   socket (`{DIRI_SOCKET}.term`: `term_attach` with `keep_size: true` and a binary `Input` frame),
+//!   so it goes as a raw-pty terminal (`typed`: bracketed paste, screenshot paths pasted on their
+//!   own, Return/Tab to send). Diri 1's `dirijor session send --no-submit` types the text as it is,
+//!   so it goes between bracketed-paste markers (typed bare, text longer than a pty's input queue,
+//!   1,022 bytes, lost all but its last part in Claude Code), and `session key` presses keys; a
+//!   screenshot goes in with the clipboard and Ctrl+V, which all three agents attach (a pasted path
+//!   stays text in Claude Code and OpenCode there).
 //! - **Ghostty**: AppleScript's `input text` pastes, `send key` presses keys. Ghostty 1.3 drops Ctrl
 //!   keys sent that way when the agent uses the kitty keyboard protocol (all three do), so a
 //!   screenshot goes in as its path, pasted on its own: all three agents attach it.
@@ -100,6 +103,12 @@ pub enum Step {
         session: String,
         text: String,
     },
+    /// Types `text` into a Diri 2 terminal over its daemon's terminal socket (`{socket}.term`).
+    Diri {
+        socket: PathBuf,
+        session: String,
+        text: String,
+    },
 }
 
 /// How long an agent takes to read the clipboard after Ctrl+V, or to attach a pasted path.
@@ -117,7 +126,16 @@ pub fn plan(session: &AgentSession, parts: &[Part], dirijor: &Path) -> Result<Ve
     // The terminal's own command, as the session names it, or by its name on the `PATH`.
     let tool = |name: &str| session.tool.clone().unwrap_or_else(|| name.into());
     match &session.host {
-        Host::Diri { session: id } => Ok(diri(id, &parts, submit, dirijor)),
+        Host::Diri { session: id, socket: Some(socket) } => {
+            let socket = PathBuf::from(socket);
+            let id = id.clone();
+            Ok(typed(session.agent, &parts, submit, |text| Step::Diri {
+                socket: socket.clone(),
+                session: id.clone(),
+                text,
+            }))
+        }
+        Host::Diri { session: id, socket: None } => Ok(diri(id, &parts, submit, dirijor)),
         Host::Ghostty => Ok(vec![Step::Script(ghostty(&session.dir, &parts, submit))]),
         Host::Terminal => Ok(terminal(session.agent, &session.tty, &parts, submit)),
         Host::ITerm => {
@@ -805,6 +823,32 @@ pub fn launch_words(
     Ok(words)
 }
 
+/// Diri 2's `--kind` name for `agent` in `diri-odin --open-session`, where Diri supports it.
+pub fn diri_kind(agent: AgentKind) -> Option<&'static str> {
+    match agent {
+        AgentKind::Claude => Some("claude"),
+        AgentKind::Codex => Some("codex"),
+        AgentKind::Gemini => Some("gemini"),
+        AgentKind::Antigravity => Some("agy"),
+        AgentKind::Pi => Some("pi"),
+        AgentKind::OpenCode => Some("opencode"),
+        AgentKind::Cursor => Some("cursor"),
+        AgentKind::Amp => Some("amp"),
+        _ => None,
+    }
+}
+
+/// Extra CLI arguments for `diri-odin --open-session --extra-args`: the user's extra arguments,
+/// plus Claude Code's screenshot-reading rules for `readable`.
+pub fn diri_extra_args(agent: AgentKind, extra: &[String], readable: &[PathBuf]) -> Vec<String> {
+    let mut args = extra.to_vec();
+    if agent == AgentKind::Claude && !readable.is_empty() {
+        args.push("--allowedTools".into());
+        args.extend(readable.iter().map(|dir| read_rule(dir)));
+    }
+    args
+}
+
 /// Claude Code's permission rule to read what's in `dir`: an absolute path starts with `//`, and
 /// Windows' are written as Claude Code compares them (`C:\x` is `/c/x`).
 fn read_rule(dir: &Path) -> String {
@@ -1115,7 +1159,9 @@ mod tests {
     #[test]
     fn types_into_diri_with_ctrl_v_for_screenshots() {
         let dirijor = Path::new("/d/dirijor");
-        let steps = plan(&session(AgentKind::Codex, Host::Diri { session: "s_1".into() }), &parts(), dirijor).unwrap();
+        let steps =
+            plan(&session(AgentKind::Codex, Host::Diri { session: "s_1".into(), socket: None }), &parts(), dirijor)
+                .unwrap();
         let send = |text: &str| Step::Run {
             program: dirijor.into(),
             args: ["session", "send", "s_1", "--no-submit"].map(String::from).to_vec(),
@@ -1139,6 +1185,44 @@ mod tests {
                 key(&["tab"]),
             ]
         );
+    }
+
+    #[test]
+    fn types_into_diri_2_over_its_terminal_socket() {
+        let host = Host::Diri { session: "dt_1".into(), socket: Some("/Users/me/.diri-odin/daemon.sock".into()) };
+        let diri = |text: &str| Step::Diri {
+            socket: PathBuf::from("/Users/me/.diri-odin/daemon.sock"),
+            session: "dt_1".into(),
+            text: text.into(),
+        };
+        // Antigravity CLI: screenshot pasted on its own, then text parts joined with blank lines, then Return.
+        let agy = plan(&session(AgentKind::Antigravity, host.clone()), &parts(), Path::new("dirijor")).unwrap();
+        assert_eq!(
+            agy,
+            [
+                diri("\x1b[200~/h/1.png\x1b[201~\x1b[200~The \"Pay\" button is too low.\r\r### 1. button\x1b[201~"),
+                Step::Wait(BEFORE_SUBMIT),
+                diri("\r"),
+            ]
+        );
+        // Claude Code: screenshot pasted ahead with a wait, then text, then Return.
+        let claude = plan(&session(AgentKind::Claude, host.clone()), &parts(), Path::new("dirijor")).unwrap();
+        assert_eq!(
+            claude,
+            [
+                diri("\x1b[200~/h/1.png\x1b[201~"),
+                Step::Wait(ATTACH),
+                diri("\x1b[200~The \"Pay\" button is too low.\x1b[201~\x1b[200~### 1. button\x1b[201~"),
+                Step::Wait(BEFORE_SUBMIT),
+                diri("\r"),
+            ]
+        );
+        // Codex submits with Tab.
+        let codex = plan(&session(AgentKind::Codex, host), &parts(), Path::new("dirijor")).unwrap();
+        assert_eq!(codex.last(), Some(&diri("\t")));
+        assert_eq!(diri_kind(AgentKind::Antigravity), Some("agy"));
+        assert_eq!(diri_kind(AgentKind::Claude), Some("claude"));
+        assert_eq!(diri_kind(AgentKind::Goose), None);
     }
 
     #[test]

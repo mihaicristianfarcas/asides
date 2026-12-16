@@ -1489,8 +1489,11 @@ impl RenderOnce for Select {
             });
             let close = open.clone();
             let shown = fade.shown();
-            // Under the button, its left edge on the button's.
-            let below = button.read(cx).map(|b| point(b.left(), b.bottom() + px(4.)));
+            // Under the button, its left edge on the button's, matching at least the button's
+            // width (and growing naturally up to 420 pt only when an option needs more room).
+            let btn = button.read(cx);
+            let below = btn.map(|b| point(b.left(), b.bottom() + px(4.)));
+            let min_w = btn.map(|b| f32::from(b.size.width)).or(self.width).unwrap_or(120.);
             el = el.child(
                 deferred(
                     anchored().when_some(below, |a, at| a.position(at)).snap_to_window_with_margin(px(8.)).child(
@@ -1498,13 +1501,7 @@ impl RenderOnce for Select {
                             .mt(px(if below.is_some() { 0. } else { 30. }) - px(4. * (1. - shown)))
                             .opacity(shown)
                             .occlude()
-                            .child(
-                                floating(t)
-                                    .min_w(px(self.width.unwrap_or(180.).max(180.)))
-                                    .max_w(px(420.))
-                                    .p(px(4.))
-                                    .children(rows),
-                            )
+                            .child(floating(t).min_w(px(min_w)).max_w(px(420.)).p(px(4.)).children(rows))
                             .on_mouse_down_out(move |e, _, cx| {
                                 let closed = close.update(cx, |o, cx| {
                                     let was = o.is_open();
