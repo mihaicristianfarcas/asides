@@ -242,7 +242,7 @@ sessions), and reads their environment (`KERN_PROCARGS2`, what `ps -E` reads) an
 cwd`). What takes text
 itself comes first: tmux, Zellij, screen or Neovim, the nearest above the agent in the process tree
 when its variables name several (`sessions::innermost`), then WezTerm and kitty; else
-`TERM_PROGRAM` or `DIRIJOR_SESSION_ID` gives the host app. Their programs are found by those
+`TERM_PROGRAM`, `DIRI_SESSION_ID` (`DIRI_SOCKET` for Diri 2) or `DIRIJOR_SESSION_ID` gives the host app. Their programs are found by those
 processes (`Host::tool`, `proc_pidpath`): the app's `PATH` has no Homebrew. An agent that titles its
 process zeroes the rest of its arguments (Pi), which `ps -E` took for the environment's end
 (`sessions::parse_procargs_env` skips them), or may write over its environment too (Kimi Code): its
@@ -300,7 +300,7 @@ the pill names the session typed into last from its first frame.
 ### Delivering
 
 `App::deliver` sends to:
-- **A session**: `deliver::plan` for its app and agent (Diri's `dirijor` and Terminal's `do script`
+- **A session**: `deliver::plan` for its app and agent (Diri 2's daemon terminal socket, Diri 1's `dirijor` and Terminal's `do script`
   with bracketed paste, Ghostty's `input text`, iTerm's `write text`, the commands of tmux, Zellij,
   screen, Neovim, WezTerm and kitty), screenshots by Ctrl+V or by path as each agent takes them,
   Return to send (Tab for Codex). `terminal::run_steps` runs it and restores the pasteboard.

@@ -181,6 +181,7 @@ fn standby() {
 /// GPUI has started: the overlay's app is an accessory one, with its keys.
 fn launched(cx: &mut App) {
     native::accessory();
+    native::blend_alpha_over();
     input::bind_keys(cx);
     crate::controls::init_fonts(cx.text_system());
     // Stuck, the overlay can't be closed, and frozen it covers every screen, the Dock and the menu

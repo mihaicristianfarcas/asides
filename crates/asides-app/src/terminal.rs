@@ -10,8 +10,10 @@
 //! their terminal has.
 
 use std::fs;
-use std::io::Write;
+use std::io::{self, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
@@ -27,6 +29,12 @@ use crate::clipboard;
 const SHELL_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long an AppleScript may run: the first, the user answers whether asides may control the app.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(150);
+/// How long Diri 2's daemon socket may take to accept input.
+const DIRI_TIMEOUT: Duration = Duration::from_secs(5);
+/// Diri 2's `Dterm_Frame::Input` tag (`dterm_wire.odin`).
+const DTERM_INPUT: u8 = 10;
+/// Largest initial frame accepted from Diri 2's daemon (64 MiB, matching its own client cap).
+const DTERM_MAX_FRAME: u32 = 64 * 1024 * 1024;
 
 /// The app sessions open in: the configured one, or Terminal.
 pub fn app(configured: &str) -> String {
@@ -39,11 +47,16 @@ pub fn app(configured: &str) -> String {
     }
 }
 
-/// Diri's command (`dirijor`), in its bundle.
+/// Diri 1's command (`dirijor`), in its bundle.
 pub fn dirijor() -> PathBuf {
     deliver::app_bundle("Diri")
         .map(|app| app.join("Contents/Resources/bin/dirijor"))
         .unwrap_or_else(|| "dirijor".into())
+}
+
+/// Diri 2's executable (`diri-odin`), in its bundle, when Diri 2 is installed.
+fn diri_odin() -> Option<PathBuf> {
+    deliver::app_bundle("Diri").map(|app| app.join("Contents/MacOS/diri-odin")).filter(|p| p.is_file())
 }
 
 /// Runs a delivery plan's steps, in order. The clipboard, if a step used it, is put back even when a
@@ -91,7 +104,44 @@ fn run_step(step: &Step, kept: &mut Option<clipboard::Snapshot>) -> Result<()> {
         }
         Step::Wait(duration) => std::thread::sleep(*duration),
         Step::Console { .. } => bail!("consoles are typed into on Windows only"),
+        Step::Diri { socket, session, text } => diri_input(socket, session, text)?,
     }
+    Ok(())
+}
+
+/// Types `text` into a Diri 2 terminal (`session`) over its daemon's terminal socket
+/// (`{socket}.term`): attaches with `keep_size: true` so the pane keeps its dimensions, sends a
+/// `Dterm_Frame::Input` frame, and waits for the daemon to drain and close after half-closing.
+fn diri_input(socket: &Path, session: &str, text: &str) -> Result<()> {
+    let mut term = socket.as_os_str().to_os_string();
+    term.push(".term");
+    let mut stream = UnixStream::connect(&term).context("could not reach Diri")?;
+    let _ = stream.set_read_timeout(Some(DIRI_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(DIRI_TIMEOUT));
+    let attach = serde_json::json!({ "op": "term_attach", "id": session, "keep_size": true });
+    stream.write_all(format!("{attach}\n").as_bytes()).context("could not attach to the Diri session")?;
+    // The daemon sends an initial frame (Snapshot/Info, kinds 1..=6) if the session exists, and
+    // closes the connection otherwise.
+    let mut hdr = [0u8; 5];
+    stream.read_exact(&mut hdr).map_err(|_| anyhow::anyhow!("Couldn't find that session in Diri."))?;
+    let kind = hdr[0];
+    let len = u32::from_le_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]);
+    if !(1..=6).contains(&kind) || len > DTERM_MAX_FRAME {
+        bail!("Diri gave an unexpected reply.");
+    }
+    io::copy(&mut (&mut stream).take(u64::from(len)), &mut io::sink())
+        .context("Diri closed the connection before taking the message")?;
+    let payload_len = u32::try_from(text.len()).context("aside is too large for Diri")?;
+    let mut frame = Vec::with_capacity(5 + text.len());
+    frame.push(DTERM_INPUT);
+    frame.extend_from_slice(&payload_len.to_le_bytes());
+    frame.extend_from_slice(text.as_bytes());
+    stream.write_all(&frame).context("could not type into the Diri session")?;
+    stream.flush().context("could not flush input to Diri")?;
+    let _ = stream.shutdown(Shutdown::Write);
+    // Wait for the daemon to finish reading our input frame and close the socket.
+    let mut sink = [0u8; 4096];
+    while matches!(stream.read(&mut sink), Ok(n) if n > 0) {}
     Ok(())
 }
 
@@ -148,16 +198,43 @@ pub fn start_session(
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match app(terminal).as_str() {
         "Diri" => {
-            let out = Command::new(dirijor())
-                .args(["session", "run", "--title", &format!("{} ({name})", agent.name()), "--cwd"])
-                .arg(dir)
-                .args(["--", "/bin/sh"])
-                .arg(&script)
-                .output()
-                .context("could not run Diri's dirijor")?;
-            if !out.status.success() {
+            if let Some(odin) = diri_odin() {
                 let _ = fs::remove_file(&script);
-                bail!("Diri didn't start the session: {}", last_line(&out.stderr, "it failed"));
+                let Some(kind) = deliver::diri_kind(agent) else {
+                    bail!("Diri can't start {} directly; pick another terminal in Settings → Sessions", agent.name());
+                };
+                let mut cmd = Command::new(&odin);
+                cmd.args(["--open-session", "--kind", kind, "--cwd"]).arg(dir).args([
+                    "--title",
+                    &format!("{} ({name})", agent.name()),
+                    "--prompt",
+                    message,
+                ]);
+                let extra_args = deliver::diri_extra_args(agent, extra, readable);
+                if !extra_args.is_empty() {
+                    let joined = extra_args
+                        .iter()
+                        .map(|a| if a.contains(char::is_whitespace) { deliver::sh_quote(a) } else { a.clone() })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    cmd.args(["--extra-args", &joined]);
+                }
+                let out = cmd.output().context("could not run Diri")?;
+                if !out.status.success() {
+                    bail!("Diri didn't start the session: {}", last_line(&out.stderr, "it failed"));
+                }
+            } else {
+                let out = Command::new(dirijor())
+                    .args(["session", "run", "--title", &format!("{} ({name})", agent.name()), "--cwd"])
+                    .arg(dir)
+                    .args(["--", "/bin/sh"])
+                    .arg(&script)
+                    .output()
+                    .context("could not run Diri's dirijor")?;
+                if !out.status.success() {
+                    let _ = fs::remove_file(&script);
+                    bail!("Diri didn't start the session: {}", last_line(&out.stderr, "it failed"));
+                }
             }
             let _ = Command::new("open").args(["-a", "Diri"]).status();
         }
@@ -274,7 +351,7 @@ mod tests {
         let to = std::env::var("ASIDES_DELIVER_TO").unwrap();
         let session = asides_core::sessions::discover()
             .into_iter()
-            .find(|s| matches!(&s.host, Host::Diri { session } if *session == to))
+            .find(|s| matches!(&s.host, Host::Diri { session, .. } if *session == to))
             .expect("no agent in that Diri session");
         run_steps(&deliver::plan(&session, &aside.parts(), &dirijor()).unwrap()).unwrap();
     }
@@ -288,6 +365,58 @@ mod tests {
         let dir = PathBuf::from(std::env::var("ASIDES_START_IN").unwrap());
         let message = "Reply with one word, received, and run no tools.";
         start_session("Diri", AgentKind::Claude, &dir, message, &[], &[std::env::temp_dir()]).unwrap();
+    }
+
+    #[test]
+    fn types_into_diri_2_socket() {
+        use std::io::BufRead;
+        use std::os::unix::net::UnixListener;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("daemon.sock");
+        let term = tmp.path().join("daemon.sock.term");
+        let listener = UnixListener::bind(&term).unwrap();
+
+        let server = std::thread::spawn(move || {
+            // 1. Existing session: read attach JSON, send Snapshot frame, read Input frame.
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            let mut reader = io::BufReader::new(conn.try_clone().unwrap());
+            reader.read_line(&mut line).unwrap();
+            let attach: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(attach["op"], "term_attach");
+            assert_eq!(attach["id"], "dt_42");
+            assert_eq!(attach["keep_size"], true);
+            // Send a small Snapshot (kind 1) frame.
+            let snap = b"DTS2";
+            let mut reply = vec![1u8];
+            reply.extend_from_slice(&(snap.len() as u32).to_le_bytes());
+            reply.extend_from_slice(snap);
+            conn.write_all(&reply).unwrap();
+            let mut hdr = [0u8; 5];
+            reader.read_exact(&mut hdr).unwrap();
+            assert_eq!(hdr[0], DTERM_INPUT);
+            let len = u32::from_le_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+            let mut payload = vec![0u8; len];
+            reader.read_exact(&mut payload).unwrap();
+            drop(conn);
+
+            // 2. Missing session: close immediately after reading attach.
+            let (conn, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            io::BufReader::new(&conn).read_line(&mut line).unwrap();
+            drop(conn);
+
+            String::from_utf8(payload).unwrap()
+        });
+
+        let text = "\x1b[200~hello\rworld\x1b[201~";
+        run_steps(&[Step::Diri { socket: sock.clone(), session: "dt_42".into(), text: text.into() }]).unwrap();
+        let err = run_steps(&[Step::Diri { socket: sock, session: "dt_missing".into(), text: "hi".into() }])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Couldn't find that session in Diri"), "{err}");
+        assert_eq!(server.join().unwrap(), text);
     }
 
     #[test]

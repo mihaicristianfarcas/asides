@@ -718,7 +718,8 @@ impl AgentKind {
 /// Which of the variables `names` mark a process as part of an agent's session (or of another app
 /// hosting one): those Claude Code (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, its pid and effort…),
 /// Antigravity CLI (`ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`…), OpenCode (`OPENCODE`,
-/// `AGENT`…), Gemini CLI (`GEMINI_CLI`), Qwen Code (`QWEN_CODE`) and Diri (`DIRIJOR_SESSION_ID`…)
+/// `AGENT`…), Gemini CLI (`GEMINI_CLI`), Qwen Code (`QWEN_CODE`) and Diri (`DIRI_SESSION_ID`,
+/// `DIRI_SOCKET`, `DIRIJOR_SESSION_ID`…)
 /// set for the commands they run, and asides' own. An agent's process can
 /// start the app, which would hand them to every terminal and agent the app starts: Claude Code
 /// took a session started that way for a child of the first one (and turned off saving its
@@ -736,7 +737,7 @@ pub fn session_markers(names: impl IntoIterator<Item = String>) -> Vec<String> {
         .filter(|name| match name.as_str() {
             LAUNCH_VAR | "AI_AGENT" => true,
             n if marker(n) => true,
-            n if n.starts_with("DIRIJOR_") => true,
+            n if n.starts_with("DIRI_") || n.starts_with("DIRIJOR_") => true,
             "CLAUDE_PID" | "CLAUDE_EFFORT" | "CLAUDE_PROJECT_DIR" => claude,
             n if n.starts_with("CLAUDE_CODE_") => claude,
             n if n.starts_with("ANTIGRAVITY_") => antigravity,
@@ -994,6 +995,8 @@ mod tests {
             "CODEX_HOME",
             "GEMINI_CLI",
             "QWEN_CODE",
+            "DIRI_SESSION_ID",
+            "DIRI_SOCKET",
             "DIRIJOR_SESSION_ID",
         ];
         assert_eq!(
@@ -1013,6 +1016,8 @@ mod tests {
                 "OPENCODE_SESSION_ID",
                 "GEMINI_CLI",
                 "QWEN_CODE",
+                "DIRI_SESSION_ID",
+                "DIRI_SOCKET",
                 "DIRIJOR_SESSION_ID"
             ]
         );

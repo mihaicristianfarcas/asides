@@ -72,7 +72,7 @@ fn run_step(step: &Step, kept: &mut Option<clipboard::Snapshot>) -> Result<()> {
                 )
                 .context("Konsole didn't take it")?;
         }
-        Step::Script(_) => bail!("AppleScript is macOS's"),
+        Step::Script(_) | Step::Diri { .. } => bail!("that's macOS's"),
         Step::Console { .. } => bail!("consoles are Windows'"),
         Step::ClipboardImage(path) => {
             if kept.is_none() {
